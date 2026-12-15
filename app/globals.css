@@ -1,21 +1,45 @@
-@import "tailwindcss";
-
 :root {
-  --ev-orange: #f04c23;
-  --ev-orange-hover: #d63e18;
-  --ev-canvas: #f6f5f2;
-  --ev-ink: #18181b;
-  --ev-muted: #52525b;
-  --ev-border: #e5e2dc;
+  --color-bg-canvas: #f7f6f2;
+  --color-bg-card: #ffffff;
+  --color-bg-subtle: #f1efe9;
+  --color-text-main: #18181b;
+  --color-text-subtle: #52525b;
+  --color-border: #e2e0da;
+  --color-border-strong: #cfcbc2;
+  --color-primary: #f04c23;
+  --color-primary-hover: #d83f18;
+  --color-primary-light: #fff1ed;
+  --color-primary-border: #f9c7b8;
+  --radius-sm: 4px;
+  --radius-md: 8px;
 }
 
+* {
+  box-sizing: border-box;
+}
+
+html,
 body {
-  font-family: "Figtree", -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: var(--ev-canvas);
-  color: var(--ev-ink);
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-main);
+  font-family: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-.font-display-ev {
-  font-family: "Barlow Condensed", "Figtree", sans-serif;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
