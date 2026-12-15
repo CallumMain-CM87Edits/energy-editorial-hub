@@ -35,14 +35,15 @@ export default function EnergyVoiceSearchPage() {
       setNlSummary(null);
 
       try {
-        let effectiveQuery = rawQ.trim();
+        const trimmedRaw = rawQ.trim();
+        let effectiveQuery = trimmedRaw;
 
-        if (effectiveQuery.length >= 2) {
+        if (trimmedRaw.length >= 2) {
           const nlRes = await fetch("/api/nl-search", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             credentials: "include",
-            body: JSON.stringify({ query: effectiveQuery, useAi: enableAi }),
+            body: JSON.stringify({ query: trimmedRaw, useAi: enableAi }),
           });
 
           if (nlRes.ok) {
@@ -53,7 +54,8 @@ export default function EnergyVoiceSearchPage() {
             if (nlData.intentSummary) {
               setNlSummary(nlData.intentSummary);
             }
-            const words = effectiveQuery
+
+            const cleanedWords = trimmedRaw
               .toLowerCase()
               .replace(/[^a-z0-9\s-]/g, " ")
               .split(/\s+/)
@@ -75,17 +77,22 @@ export default function EnergyVoiceSearchPage() {
                     "with",
                     "from",
                     "on",
+                    "in",
+                    "the",
+                    "of",
+                    "for",
+                    "show",
+                    "find",
                   ].includes(w)
               );
 
-            if (words.length > 0 && effectiveQuery.includes(" ")) {
-              effectiveQuery = words.slice(0, 2).join(" ");
+            if (cleanedWords.length > 0) {
+              effectiveQuery = cleanedWords.slice(0, 4).join(" ");
             } else if (
               Array.isArray(nlData.expandedTerms) &&
-              nlData.expandedTerms.length > 0 &&
-              effectiveQuery.split(/\s+/).length > 2
+              nlData.expandedTerms.length > 0
             ) {
-              effectiveQuery = nlData.expandedTerms[0];
+              effectiveQuery = nlData.expandedTerms.slice(0, 3).join(" ");
             }
           }
         }
@@ -171,8 +178,8 @@ export default function EnergyVoiceSearchPage() {
                   margin: "3px 0 0",
                 }}
               >
-                Most recent 10 published articles — supports natural language
-                queries and optional AI keyword expansion.
+                Live published articles from Energy Voice — supports natural
+                language queries and optional AI keyword expansion.
               </p>
             </div>
 
@@ -285,7 +292,7 @@ export default function EnergyVoiceSearchPage() {
                     color: "var(--color-text-subtle)",
                   }}
                 >
-                  No articles returned.
+                  No live articles returned from Energy Voice for this query.
                 </div>
               ) : (
                 articles.slice(0, 10).map((art, idx) => {
