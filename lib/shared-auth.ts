@@ -1,10 +1,10 @@
-import { EditorialSessionUser, SharedAuthGroup } from "@/types/editorial";
+import { EditorialSessionUser, UserRole } from "@/types/editorial";
 
-export const SESSION_COOKIE_NAME = "ev_booking_session";
+export const SESSION_COOKIE_NAME = "dct_session";
 
-const VALID_ROLES = new Set<SharedAuthGroup>([
+const VALID_ROLES = new Set<UserRole>([
   "EDITORIAL",
-  "EVENTS",
+  "BOOKING",
   "ADMIN",
   "AV_STAFF",
 ]);
@@ -68,15 +68,14 @@ export async function verifySharedSessionCookie(
     if (!parsed.id || !parsed.email || !parsed.name || !parsed.role) {
       return null;
     }
-    if (parsed.exp && Date.now() > parsed.exp) {
+    if (parsed.exp && Date.now() > parsed.exp * 1000 && parsed.exp < 10000000000) {
+      return null;
+    }
+    if (parsed.exp && parsed.exp >= 10000000000 && Date.now() > parsed.exp) {
       return null;
     }
 
-    // Backwards-compatible mapping if legacy BOOKING cookie is still active
-    const normalizedRole =
-      parsed.role === "BOOKING" ? "EDITORIAL" : parsed.role;
-
-    if (!VALID_ROLES.has(normalizedRole as SharedAuthGroup)) {
+    if (!VALID_ROLES.has(parsed.role as UserRole)) {
       return null;
     }
 
@@ -84,7 +83,7 @@ export async function verifySharedSessionCookie(
       id: parsed.id,
       email: parsed.email,
       name: parsed.name,
-      role: normalizedRole as SharedAuthGroup,
+      role: parsed.role as UserRole,
     };
   } catch {
     return null;

@@ -87,7 +87,6 @@ export async function GET(req: NextRequest) {
       ? parsed.terms.join(" ")
       : parsed.cleanedQuery;
 
-  // When no query is entered, return recent feed items
   const feedUrl =
     searchTerms.length >= MIN_SEARCH_QUERY_LENGTH
       ? `https://www.energyvoice.com/?s=${encodeURIComponent(searchTerms)}&feed=rss2`
@@ -117,7 +116,6 @@ export async function GET(req: NextRequest) {
     sourceMode = "seed_fallback";
     liveArticles = SEED_EV_ARTICLES;
   } else if (liveArticles.length === 0) {
-    // Check local fallback articles if live RSS returned 0
     const localMatches = SEED_EV_ARTICLES.filter((a) => {
       const hay = `${a.title} ${a.excerpt} ${a.entities.join(" ")}`.toLowerCase();
       return parsed.terms.every((t) => hay.includes(t.toLowerCase()));

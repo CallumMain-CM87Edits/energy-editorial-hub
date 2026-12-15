@@ -1,20 +1,20 @@
-import { SharedAuthGroup } from "@/types/editorial";
+import { UserRole } from "@/types/editorial";
 
-export const SHARED_AUTH_GROUPS: SharedAuthGroup[] = [
+export const USER_ROLES: UserRole[] = [
   "EDITORIAL",
-  "EVENTS",
+  "BOOKING",
   "ADMIN",
   "AV_STAFF",
 ];
 
-export function canAccessEditorialHub(group: SharedAuthGroup): boolean {
-  return group === "EDITORIAL" || group === "ADMIN" || group === "AV_STAFF";
+export function canAccessEditorialHub(role: UserRole): boolean {
+  return role === "EDITORIAL" || role === "ADMIN" || role === "AV_STAFF";
 }
 
-export function canAccessLiveCostData(group: SharedAuthGroup): boolean {
-  return group === "ADMIN" || group === "AV_STAFF";
+export function canAccessLiveCostData(role: UserRole): boolean {
+  return role === "ADMIN" || role === "AV_STAFF";
 }
 
-export function canSeeEventArchiveAndMemberHub(group: SharedAuthGroup): boolean {
-  return group === "ADMIN" || group === "AV_STAFF";
+export function canSeeEventArchiveAndMemberHub(role: UserRole): boolean {
+  return role === "ADMIN" || role === "AV_STAFF";
 }

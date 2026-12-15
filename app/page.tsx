@@ -43,7 +43,7 @@ function getUkIsoDateOffset(daysOffset = 0): string {
 function getEndOfCurrentWeekIso(todayIso: string): string {
   const [y, m, d] = todayIso.split("-").map(Number);
   const utcDate = new Date(Date.UTC(y, m - 1, d));
-  const dayOfWeek = utcDate.getUTCDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+  const dayOfWeek = utcDate.getUTCDay();
   const daysUntilSunday = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
   utcDate.setUTCDate(utcDate.getUTCDate() + daysUntilSunday);
   return utcDate.toISOString().slice(0, 10);
@@ -84,7 +84,6 @@ export default function EditorialHubPage() {
     },
   ]);
 
-  // Live EnergyVoice.com search state
   const [evQuery, setEvQuery] = useState("");
   const [debouncedEvQuery, setDebouncedEvQuery] = useState("");
   const [evSection, setEvSection] = useState<string>("ALL");
@@ -92,14 +91,12 @@ export default function EditorialHubPage() {
   const [evLoading, setEvLoading] = useState<boolean>(false);
   const [evSourceMode, setEvSourceMode] = useState<string>("live_rss");
 
-  // Cost guardrails (ADMIN / AV_STAFF only)
   const [indexedArticlesCount, setIndexedArticlesCount] = useState<number>(12500);
   const [cronRunsPerDay, setCronRunsPerDay] = useState<number>(8);
   const [unchangedSkipRate, setUnchangedSkipRate] = useState<number>(92);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Load shared .evbooking.link session cookie on mount
   useEffect(() => {
     let active = true;
     fetch("/api/auth/session")
@@ -132,7 +129,6 @@ export default function EditorialHubPage() {
     return () => clearTimeout(t);
   }, [evQuery]);
 
-  // Query live EnergyVoice.com RSS/search endpoint whenever query or section changes
   useEffect(() => {
     let cancelled = false;
     const trimmed = debouncedEvQuery.trim();
@@ -628,12 +624,12 @@ export default function EditorialHubPage() {
         ) : !hasHubAccess ? (
           <section className="rounded-xl border border-[#e5e2dc] bg-white p-8 text-center shadow-sm">
             <h2 className="font-display-ev text-2xl font-bold text-[#18181b]">
-              Editorial Hub Restricted for EVENTS Role
+              Editorial Hub Restricted for BOOKING Role
             </h2>
             <p className="mx-auto mt-2 max-w-xl text-sm text-[#52525b]">
-              Users assigned to the <code>EVENTS</code> group do not have access to{" "}
+              Users assigned to the <code>BOOKING</code> role do not have access to{" "}
               <code>editorial.evbooking.link</code>. Use the main production hub on{" "}
-              <code>evbooking.link</code> for events and shoot bookings.
+              <code>evbooking.link</code> for shoot and event bookings.
             </p>
             <a
               href="https://evbooking.link"
@@ -1044,6 +1040,8 @@ export default function EditorialHubPage() {
                 />
               </div>
             </div>
+          </section>
+        )}
       </main>
     </div>
   );

@@ -8,4 +8,4 @@ Standalone Cloudflare Pages application for Energy Voice editorial teams, deploy
 - **Root directory:** `/`
 - **Environment variables / secrets:**
   - `NODE_VERSION` = `20`
-  - `AUTH_SECRET` = *(same secret as `evbooking.link` so `.evbooking.link` session cookies verify automatically)*
+  - `AUTH_SECRET` = *(same secret as `evbooking.link` so `dct_session` cookies on `.evbooking.link` verify automatically)*

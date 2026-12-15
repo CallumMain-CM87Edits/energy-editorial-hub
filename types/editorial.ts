@@ -1,10 +1,10 @@
-export type SharedAuthGroup = "EDITORIAL" | "EVENTS" | "ADMIN" | "AV_STAFF";
+export type UserRole = "EDITORIAL" | "BOOKING" | "ADMIN" | "AV_STAFF";
 
 export interface EditorialSessionUser {
   id: string;
   email: string;
   name: string;
-  role: SharedAuthGroup;
+  role: UserRole;
 }
 
 export type EditorialBeat =
