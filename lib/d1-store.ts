@@ -1,3 +1,5 @@
+import { getRequestContext } from "@cloudflare/next-on-pages";
+
 export interface D1PreparedStatement {
   bind: (...values: unknown[]) => D1PreparedStatement;
   all: <T = Record<string, unknown>>() => Promise<{ results?: T[] }>;
@@ -47,6 +49,15 @@ function isValidD1Binding(candidate: unknown): candidate is D1DatabaseBinding {
 }
 
 export function getD1Binding(request?: Request): D1DatabaseBinding | null {
+  try {
+    const ctx = getRequestContext() as unknown as { env?: { DB?: unknown } };
+    if (isValidD1Binding(ctx?.env?.DB)) {
+      return ctx.env.DB;
+    }
+  } catch {
+    // Ignore when outside next-on-pages request context
+  }
+
   const g = globalThis as unknown as {
     env?: { DB?: unknown };
     __env?: { DB?: unknown };
@@ -72,6 +83,43 @@ export function getD1Binding(request?: Request): D1DatabaseBinding | null {
     }
   }
   return null;
+}
+
+export async function queryRadarEventsFromD1(
+  db: D1DatabaseBinding,
+  limit = 120
+): Promise<RadarEventRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, title, source, region, parliament, category,
+              date_iso, time_label, summary, url, live_stream_url,
+              committee_or_body, location, updated_at
+       FROM radar_events
+       ORDER BY date_iso DESC, time_label ASC
+       LIMIT ?`
+    )
+    .bind(limit)
+    .all<RadarEventRow>();
+
+  return Array.isArray(res?.results) ? res.results : [];
+}
+
+export async function queryPolicyReportsFromD1(
+  db: D1DatabaseBinding,
+  limit = 120
+): Promise<PolicyReportRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, title, source, region, parliament, category,
+              published_iso, summary, url, doc_type, updated_at
+       FROM policy_reports
+       ORDER BY published_iso DESC
+       LIMIT ?`
+    )
+    .bind(limit)
+    .all<PolicyReportRow>();
+
+  return Array.isArray(res?.results) ? res.results : [];
 }
 
 export async function upsertRadarEventsToD1(

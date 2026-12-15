@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getCachedOrFetch, matchesEnergyCriteria } from "@/lib/editorial-hub";
+import { getD1Binding, queryPolicyReportsFromD1 } from "@/lib/d1-store";
 
 export const runtime = "edge";
 
@@ -56,7 +57,6 @@ function isPolicyPaperItem(title: string, summary: string, link: string): boolea
 async function fetchLiveReports(): Promise<LiveReportFeedItem[]> {
   const reports: LiveReportFeedItem[] = [];
 
-  // 1) DESNZ GOV.UK feed — filtered strictly for Policy papers matching energy criteria
   try {
     const desnzRes = await fetch(
       "https://www.gov.uk/government/organisations/department-for-energy-security-and-net-zero.atom",
@@ -71,7 +71,7 @@ async function fetchLiveReports(): Promise<LiveReportFeedItem[]> {
       const atomXml = await desnzRes.text();
       const entries = Array.from(
         atomXml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)
-      ).slice(0, 40);
+      ).slice(0, 60);
 
       for (let i = 0; i < entries.length; i++) {
         const block = entries[i][1] || "";
@@ -120,7 +120,6 @@ async function fetchLiveReports(): Promise<LiveReportFeedItem[]> {
     // Ignore DESNZ feed errors
   }
 
-  // 2) Parliamentary report/publication feeds (UK Parliament, Scottish Parliament, Senedd)
   const endpoints: Array<{
     url: string;
     source: string;
@@ -206,21 +205,69 @@ async function fetchLiveReports(): Promise<LiveReportFeedItem[]> {
   return reports.sort((a, b) => b.publishedIso.localeCompare(a.publishedIso));
 }
 
-export async function GET() {
-  const { data, cached } = await getCachedOrFetch(
-    "live-reports-feed-v2",
-    15 * 60 * 1000,
-    fetchLiveReports
-  );
+export async function GET(request: NextRequest) {
+  try {
+    const db = getD1Binding(request);
+    if (db) {
+      const rows = await queryPolicyReportsFromD1(db, 120);
+      if (rows.length > 0) {
+        const mapped: LiveReportFeedItem[] = rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          source: row.source,
+          region:
+            row.region === "Scotland" || row.region === "Wales"
+              ? row.region
+              : "UK",
+          parliament:
+            row.parliament === "SCOT_PARL" ||
+            row.parliament === "WELSH_PARL" ||
+            row.parliament === "OTHER"
+              ? row.parliament
+              : "UK_PARL",
+          category: row.category || "Policy & Regulation",
+          publishedIso: row.published_iso,
+          summary: row.summary,
+          url: row.url,
+          docType: row.doc_type || undefined,
+        }));
 
-  return NextResponse.json(
-    { reports: data, cached },
-    {
-      status: 200,
-      headers: {
-        "Cache-Control":
-          "public, max-age=600, s-maxage=900, stale-while-revalidate=900",
-      },
+        return NextResponse.json(
+          { reports: mapped, source: "d1", d1Connected: true, cached: false },
+          {
+            status: 200,
+            headers: {
+              "Cache-Control": "no-store",
+            },
+          }
+        );
+      }
     }
-  );
+
+    const { data, cached } = await getCachedOrFetch(
+      "live-reports-feed-v3",
+      15 * 60 * 1000,
+      fetchLiveReports
+    );
+
+    return NextResponse.json(
+      {
+        reports: Array.isArray(data) ? data : [],
+        source: "live",
+        d1Connected: Boolean(db),
+        cached,
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  } catch {
+    return NextResponse.json(
+      { reports: [], source: "error", d1Connected: false, cached: false },
+      { status: 200 }
+    );
+  }
 }

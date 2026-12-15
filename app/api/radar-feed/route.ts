@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getCachedOrFetch, matchesEnergyCriteria } from "@/lib/editorial-hub";
+import { getD1Binding, queryRadarEventsFromD1 } from "@/lib/d1-store";
 
 export const runtime = "edge";
 
@@ -15,15 +16,17 @@ interface LiveRadarFeedItem {
   summary: string;
   url: string;
   liveStreamUrl?: string;
+  committeeOrBody?: string;
+  location?: string;
 }
 
 interface UkEventRecord {
   id?: number;
   startDate?: string;
-  endDate?: string;
   title?: string;
   committee?: { name?: string };
-  location?: string;
+  committees?: Array<{ name?: string }>;
+  location?: string | { name?: string };
 }
 
 function decodeXml(raw: string): string {
@@ -91,27 +94,34 @@ function parseRssItems(
 async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
   const items: LiveRadarFeedItem[] = [];
 
-  // 1) UK Parliament Committees API — /api/Events and /api/CommitteeEvents
-  const ukApiUrls = [
-    "https://committees-api.parliament.uk/api/Events?take=30",
-    "https://committees-api.parliament.uk/api/CommitteeEvents?take=30",
-  ];
+  const fromDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const ukApiUrl = `https://committees-api.parliament.uk/api/Events?FromDate=${fromDate}&take=100`;
 
-  for (const apiUrl of ukApiUrls) {
-    try {
-      const res = await fetch(apiUrl, {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
-        },
-      });
-      if (!res.ok) continue;
+  try {
+    const res = await fetch(ukApiUrl, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
+      },
+    });
+    if (res.ok) {
       const json = (await res.json()) as { items?: UkEventRecord[] };
       const list = Array.isArray(json.items) ? json.items : [];
       for (const ev of list) {
-        const commName = ev.committee?.name || "UK Parliament Committee";
-        const evTitle = ev.title ? `${commName} — ${ev.title}` : `${commName} — Committee Session`;
-        const hay = `${evTitle} ${commName} ${ev.location || ""}`;
+        const commName =
+          (Array.isArray(ev.committees) && ev.committees.length > 0
+            ? ev.committees.map((c) => c?.name).filter(Boolean).join(", ")
+            : ev.committee?.name) || "UK Parliament Committee";
+        const evTitle = ev.title
+          ? `${commName} — ${ev.title}`
+          : `${commName} — Committee Session`;
+        const locStr =
+          typeof ev.location === "string"
+            ? ev.location
+            : ev.location?.name || "";
+        const hay = `${evTitle} ${commName} ${locStr}`;
         if (!matchesEnergyCriteria(hay)) continue;
         if (!ev.startDate) continue;
 
@@ -129,19 +139,22 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
           category: "Policy & Regulation",
           dateIso,
           timeLabel: timePart,
-          summary: ev.location
-            ? `Scheduled at ${ev.location}.`
+          summary: locStr
+            ? `Scheduled at ${locStr}.`
             : "UK Parliament committee event.",
-          url: "https://committees.parliament.uk",
+          url: ev.id
+            ? `https://committees.parliament.uk/event/${ev.id}/formal-meeting/`
+            : "https://committees.parliament.uk",
           liveStreamUrl: "https://www.parliamentlive.tv/Commons",
+          committeeOrBody: commName,
+          location: locStr || "Westminster, London",
         });
       }
-    } catch {
-      // Continue to next source
     }
+  } catch {
+    // Continue to RSS sources
   }
 
-  // 2) Live RSS feeds across UK Parliament, Scottish Parliament, and Senedd Cymru
   const feedConfigs: Array<{
     url: string;
     source: string;
@@ -202,7 +215,6 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
     }
   }
 
-  // Deduplicate by normalized URL + title
   const seen = new Set<string>();
   return items.filter((item) => {
     const k =
@@ -215,25 +227,70 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
   });
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const db = getD1Binding(request);
+    if (db) {
+      const rows = await queryRadarEventsFromD1(db, 120);
+      if (rows.length > 0) {
+        const mapped: LiveRadarFeedItem[] = rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          source: row.source,
+          region:
+            row.region === "Scotland" || row.region === "Wales"
+              ? row.region
+              : "UK",
+          parliament:
+            row.parliament === "SCOT_PARL" || row.parliament === "WELSH_PARL"
+              ? row.parliament
+              : "UK_PARL",
+          category: row.category || "Policy & Regulation",
+          dateIso: row.date_iso,
+          timeLabel: row.time_label,
+          summary: row.summary,
+          url: row.url,
+          liveStreamUrl: row.live_stream_url || undefined,
+          committeeOrBody: row.committee_or_body || undefined,
+          location: row.location || undefined,
+        }));
+
+        return NextResponse.json(
+          { items: mapped, source: "d1", d1Connected: true, cached: false },
+          {
+            status: 200,
+            headers: {
+              "Cache-Control": "no-store",
+            },
+          }
+        );
+      }
+    }
+
     const { data, cached } = await getCachedOrFetch(
-      "live-radar-feed-v2",
+      "live-radar-feed-v3",
       10 * 60 * 1000,
       fetchAllLiveRadarItems
     );
 
     return NextResponse.json(
-      { items: Array.isArray(data) ? data : [], cached },
+      {
+        items: Array.isArray(data) ? data : [],
+        source: "live",
+        d1Connected: Boolean(db),
+        cached,
+      },
       {
         status: 200,
         headers: {
-          "Cache-Control":
-            "public, max-age=300, s-maxage=600, stale-while-revalidate=600",
+          "Cache-Control": "no-store",
         },
       }
     );
   } catch {
-    return NextResponse.json({ items: [], cached: false }, { status: 200 });
+    return NextResponse.json(
+      { items: [], source: "error", d1Connected: false, cached: false },
+      { status: 200 }
+    );
   }
 }
