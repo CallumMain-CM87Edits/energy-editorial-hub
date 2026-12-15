@@ -13,6 +13,7 @@ import {
   WATCHLIST_STORAGE_KEY,
   WatchAssignment,
   addDaysToIsoDate,
+  deduplicateRadarAndReports,
   formatMonthYearUk,
   formatUkShortDate,
   getEndOfMonthIso,
@@ -34,8 +35,8 @@ export default function EditorialHubHomePage() {
   const [notificationBanner, setNotificationBanner] = useState<string | null>(
     null
   );
-  const [radarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
-  const [reportItems] = useState<ReportItem[]>(INITIAL_REPORT_ITEMS);
+  const [rawRadarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
+  const [rawReportItems] = useState<ReportItem[]>(INITIAL_REPORT_ITEMS);
   const [watchList, setWatchList] = useState<WatchAssignment[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<RadarItem | null>(null);
 
@@ -48,6 +49,11 @@ export default function EditorialHubHomePage() {
   const weekEndIso = getWeekEndIsoUk(todayIso);
   const endOfMonthIso = getEndOfMonthIso(todayIso);
   const nextMonthRange = getNextMonthRangeIso(todayIso);
+
+  const { radar: radarItems, reports: reportItems } = useMemo(
+    () => deduplicateRadarAndReports(rawRadarItems, rawReportItems),
+    [rawRadarItems, rawReportItems]
+  );
 
   const persistWatchList = useCallback((next: WatchAssignment[]) => {
     setWatchList(next);

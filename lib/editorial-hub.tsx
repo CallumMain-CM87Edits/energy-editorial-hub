@@ -99,7 +99,9 @@ export const ENERGY_PARLIAMENT_KEYWORDS = [
   "gas",
   "nuclear",
   "interconnector",
+  "interconnectors",
   "heat network",
+  "heat networks",
   "ofgem",
   "neso",
   "nsta",
@@ -107,11 +109,90 @@ export const ENERGY_PARLIAMENT_KEYWORDS = [
   "gb energy",
   "grangemouth",
   "celtic sea",
+  "scotwind",
+  "intog",
+  "cfd",
+  "allocation round",
+  "ar7",
+  "ar8",
+  "floating wind",
+  "crown estate",
+  "subsea",
+  "cables",
+  "ports",
+  "harbour",
+  "decommissioning",
+  "licensing",
+  "opred",
+  "oeuk",
+  "jackdaw",
+  "rosebank",
+  "windfall",
+  "epl",
+  "energy profits levy",
+  "drilling",
+  "rigs",
+  "wells",
+  "transmission",
+  "ssen",
+  "national grid",
+  "battery",
+  "bess",
+  "curtailment",
+  "zonal",
+  "locational",
+  "pumped hydro",
+  "acorn",
+  "hynet",
+  "viking",
+  "east coast cluster",
+  "industrial strategy",
+  "electrification",
+  "smr",
+  "sizewell",
+  "welsh public energy",
+  "draft budget",
+  "just transition",
 ];
 
 export function matchesEnergyCriteria(text: string): boolean {
   const hay = text.toLowerCase();
   return ENERGY_PARLIAMENT_KEYWORDS.some((kw) => hay.includes(kw));
+}
+
+export function normalizeUrlForDedup(rawUrl: string): string {
+  return rawUrl
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/+$/, "");
+}
+
+export function deduplicateRadarAndReports(
+  radar: RadarItem[],
+  reports: ReportItem[]
+): { radar: RadarItem[]; reports: ReportItem[] } {
+  const seenRadarUrls = new Set<string>();
+  const uniqueRadar: RadarItem[] = [];
+  for (const item of radar) {
+    const key = normalizeUrlForDedup(item.url || item.id);
+    if (!seenRadarUrls.has(key)) {
+      seenRadarUrls.add(key);
+      uniqueRadar.push(item);
+    }
+  }
+
+  const seenReportUrls = new Set<string>(seenRadarUrls);
+  const uniqueReports: ReportItem[] = [];
+  for (const rep of reports) {
+    const key = normalizeUrlForDedup(rep.url || rep.id);
+    if (!seenReportUrls.has(key)) {
+      seenReportUrls.add(key);
+      uniqueReports.push(rep);
+    }
+  }
+
+  return { radar: uniqueRadar, reports: uniqueReports };
 }
 
 export function resolveReviewSourceUrl(item: {

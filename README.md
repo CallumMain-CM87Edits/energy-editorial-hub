@@ -1,11 +1,11 @@
-# Energy Editorial Hub (`editorial.evbooking.link`)
+# Energy Editorial Hub
 
-Standalone Cloudflare Pages application for Energy Voice editorial teams, deployed on `editorial.evbooking.link`.
+Internal editorial radar, parliamentary scrutiny tracker, and published coverage lookup for Energy Voice.
 
-## Cloudflare Pages Build Settings
-- **Build command:** `npx --legacy-peer-deps @cloudflare/next-on-pages@1`
-- **Build output directory:** `.vercel/output/static`
-- **Root directory:** `/`
-- **Environment variables / secrets:**
-  - `NODE_VERSION` = `20`
-  - `AUTH_SECRET` = *(same secret as `evbooking.link` so `dct_session` cookies on `.evbooking.link` verify automatically)*
+## Overview
+- **Editorial Radar (`/`)**: Tracks upcoming and previous items across UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd Cymru), grouped by timeline with a shared desk watch list, browser subscription alerts, direct stream/source links, and a **Latest Reports** section.
+- **Article Search (`/search`)**: Searches published articles and surfaces the most recent 10 results with author, excerpt, publication date, and direct link.
+- **Live Cost & Data (`/cost-and-data`)**: Role-restricted telemetry view for `ADMIN` accounts.
+
+## Search Engine & Crawler Visibility
+- `public/robots.txt` blocks search engine crawlers (`Disallow: /`) and `app/layout.tsx` sets `robots: { index: false, follow: false }` so the internal hub is not indexed by search engines.
