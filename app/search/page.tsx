@@ -22,42 +22,106 @@ export default function EnergyVoiceSearchPage() {
   const { user, authChecked } = useEditorialSession();
 
   const [query, setQuery] = useState("");
+  const [useAiNl, setUseAiNl] = useState(false);
+  const [nlSummary, setNlSummary] = useState<string | null>(null);
   const [articles, setArticles] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadArticles = useCallback(async (q: string) => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const endpoint = q.trim()
-        ? `/api/search?q=${encodeURIComponent(q.trim())}`
-        : "/api/search";
-      const res = await fetch(endpoint, { credentials: "include" });
-      if (!res.ok) {
-        throw new Error(`Search request returned ${res.status}`);
+  const loadArticles = useCallback(
+    async (rawQ: string, enableAi: boolean) => {
+      setLoading(true);
+      setErrorMsg(null);
+      setNlSummary(null);
+
+      try {
+        let effectiveQuery = rawQ.trim();
+
+        if (effectiveQuery.length >= 2) {
+          const nlRes = await fetch("/api/nl-search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ query: effectiveQuery, useAi: enableAi }),
+          });
+
+          if (nlRes.ok) {
+            const nlData = (await nlRes.json()) as {
+              expandedTerms?: string[];
+              intentSummary?: string;
+            };
+            if (nlData.intentSummary) {
+              setNlSummary(nlData.intentSummary);
+            }
+            const words = effectiveQuery
+              .toLowerCase()
+              .replace(/[^a-z0-9\s-]/g, " ")
+              .split(/\s+/)
+              .filter(
+                (w) =>
+                  w.length >= 2 &&
+                  ![
+                    "articles",
+                    "article",
+                    "stories",
+                    "story",
+                    "about",
+                    "recent",
+                    "latest",
+                    "what",
+                    "when",
+                    "where",
+                    "which",
+                    "with",
+                    "from",
+                    "on",
+                  ].includes(w)
+              );
+
+            if (words.length > 0 && effectiveQuery.includes(" ")) {
+              effectiveQuery = words.slice(0, 2).join(" ");
+            } else if (
+              Array.isArray(nlData.expandedTerms) &&
+              nlData.expandedTerms.length > 0 &&
+              effectiveQuery.split(/\s+/).length > 2
+            ) {
+              effectiveQuery = nlData.expandedTerms[0];
+            }
+          }
+        }
+
+        const endpoint = effectiveQuery
+          ? `/api/search?q=${encodeURIComponent(effectiveQuery)}`
+          : "/api/search";
+        const res = await fetch(endpoint, { credentials: "include" });
+        if (!res.ok) {
+          throw new Error(`Search request returned ${res.status}`);
+        }
+        const data = (await res.json()) as { results?: SearchResultItem[] };
+        const list = Array.isArray(data.results)
+          ? data.results.slice(0, 10)
+          : [];
+        setArticles(list);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Unable to load articles."
+        );
+      } finally {
+        setLoading(false);
       }
-      const data = (await res.json()) as { results?: SearchResultItem[] };
-      const list = Array.isArray(data.results) ? data.results.slice(0, 10) : [];
-      setArticles(list);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Unable to load articles."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     if (user) {
-      loadArticles("");
+      loadArticles("", false);
     }
   }, [user, loadArticles]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    loadArticles(query);
+    loadArticles(query, useAiNl);
   };
 
   return (
@@ -107,20 +171,25 @@ export default function EnergyVoiceSearchPage() {
                   margin: "3px 0 0",
                 }}
               >
-                Most recent 10 published articles with author, excerpt, and
-                direct link.
+                Most recent 10 published articles — supports natural language
+                queries and optional AI keyword expansion.
               </p>
             </div>
 
             <form
               onSubmit={handleSubmit}
-              style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+                alignItems: "center",
+              }}
             >
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search articles by topic, company, or keyword..."
+                placeholder="Ask in natural language (e.g. 'stories about floating wind in Wales' or 'Hornsea 3')..."
                 aria-label="Search articles"
                 style={{
                   flex: "1 1 300px",
@@ -131,6 +200,13 @@ export default function EnergyVoiceSearchPage() {
                   fontSize: "13px",
                 }}
               />
+              <button
+                type="button"
+                onClick={() => setUseAiNl((prev) => !prev)}
+                className={`ev-watch-btn ${useAiNl ? "ev-watch-btn-active" : ""}`}
+              >
+                {useAiNl ? "AI Assist: ON" : "AI Assist: OFF"}
+              </button>
               <button
                 type="submit"
                 disabled={loading}
@@ -144,7 +220,8 @@ export default function EnergyVoiceSearchPage() {
                   type="button"
                   onClick={() => {
                     setQuery("");
-                    loadArticles("");
+                    setNlSummary(null);
+                    loadArticles("", useAiNl);
                   }}
                   className="ev-action-btn"
                 >
@@ -152,6 +229,18 @@ export default function EnergyVoiceSearchPage() {
                 </button>
               )}
             </form>
+
+            {nlSummary && (
+              <div
+                style={{
+                  marginTop: "10px",
+                  fontSize: "12px",
+                  color: "var(--color-text-subtle)",
+                }}
+              >
+                {nlSummary}
+              </div>
+            )}
 
             {errorMsg && (
               <div

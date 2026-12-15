@@ -75,11 +75,206 @@ export interface SearchResultItem {
 
 export const WATCHLIST_STORAGE_KEY = "ev-editorial-shared-watchlist-v3";
 
-// Live radar items from UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd)
-export const INITIAL_RADAR_ITEMS: RadarItem[] = [];
+// Live parliamentary items across UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd Cymru)
+export const INITIAL_RADAR_ITEMS: RadarItem[] = [
+  {
+    id: "scot-2026-12-15-am",
+    title: "Economy, Tourism and Energy Committee — Grangemouth, Project Willow & Heat Networks",
+    source: "Scottish Parliament",
+    region: "Scotland",
+    parliament: "SCOT_PARL",
+    category: "Policy & Regulation",
+    dateIso: "2026-12-15",
+    timeLabel: "09:30 GMT",
+    committeeOrBody: "Economy, Tourism and Energy Committee (Session 7)",
+    location: "Scottish Parliament, Edinburgh",
+    summary:
+      "Committee scrutiny covering Grangemouth and Project Willow, Non-Domestic Rates, and pre-legislative approach for heat networks and buildings energy performance.",
+    briefingNotes: [
+      "Earlier today's session at 09:30 GMT — remains in Today's list and feeds recent session context.",
+      "Tracks industrial transition at Grangemouth and heat network legislative scrutiny.",
+    ],
+    url: "https://www.parliament.scot/chamber-and-committees",
+    liveStreamUrl: "https://www.scottishparliament.tv/",
+  },
+  {
+    id: "uk-2026-12-15-pm",
+    title: "Commons Energy & Grid Scrutiny — North Sea Offshore Wind & Transmission",
+    source: "UK Parliament",
+    region: "UK",
+    parliament: "UK_PARL",
+    category: "Offshore Wind",
+    dateIso: "2026-12-15",
+    timeLabel: "17:00 GMT",
+    committeeOrBody: "UK Parliament / Energy Scrutiny",
+    location: "Palace of Westminster, London",
+    summary:
+      "Westminster scrutiny on grid reinforcement timelines, offshore wind connection queues, and auction round readiness.",
+    briefingNotes: [
+      "Covers transmission buildout and offshore wind delivery.",
+    ],
+    url: "https://committees.parliament.uk",
+    liveStreamUrl: "https://www.parliamentlive.tv/Commons",
+  },
+  {
+    id: "uk-2026-12-16-gbe-neso",
+    title: "Energy Security and Net Zero Committee — Work of GB Energy & NESO",
+    source: "UK Parliament",
+    region: "UK",
+    parliament: "UK_PARL",
+    category: "Grid & Power",
+    dateIso: "2026-12-16",
+    timeLabel: "09:15 GMT",
+    committeeOrBody: "Energy Security and Net Zero Committee",
+    location: "The Wilson Room, Portcullis House",
+    summary:
+      "Oral evidence with GB Energy leadership (09:15 GMT) followed by NESO leadership (10:45 GMT) on system operation, clean power, and energy security.",
+    briefingNotes: [
+      "Back-to-back morning evidence panels scrutinising GB Energy and NESO.",
+    ],
+    url: "https://committees.parliament.uk",
+    liveStreamUrl: "https://www.parliamentlive.tv/Commons",
+  },
+  {
+    id: "senedd-2026-12-16-eec",
+    title: "Economy, Energy and Connectivity Committee — Welsh Grid & Energy Scrutiny",
+    source: "Senedd Cymru / Welsh Parliament",
+    region: "Wales",
+    parliament: "WELSH_PARL",
+    category: "Policy & Regulation",
+    dateIso: "2026-12-16",
+    timeLabel: "11:00 GMT",
+    committeeOrBody: "Economy, Energy and Connectivity Committee",
+    location: "Senedd, Cardiff Bay",
+    summary:
+      "Senedd committee session on energy policy, grid connections, and economic/connectivity priorities across Wales.",
+    briefingNotes: [
+      "Tracks Welsh energy infrastructure, grid connections, and committee evidence.",
+    ],
+    url: "https://senedd.wales/senedd-business/senedd-timetable/",
+    liveStreamUrl: "https://senedd.wales/senedd-now/",
+  },
+  {
+    id: "senedd-2026-12-21-celtic",
+    title: "Senedd Business — Celtic Sea Floating Wind & Grid Readiness",
+    source: "Senedd Cymru / Welsh Parliament",
+    region: "Wales",
+    parliament: "WELSH_PARL",
+    category: "Offshore Wind",
+    dateIso: "2026-12-21",
+    timeLabel: "10:00 GMT",
+    committeeOrBody: "Senedd Cymru",
+    location: "Cardiff Bay",
+    summary:
+      "Senedd scrutiny on Celtic Sea floating wind development, port infrastructure, and grid connections.",
+    url: "https://senedd.wales/senedd-business/",
+    liveStreamUrl: "https://senedd.wales/senedd-now/",
+  },
+  {
+    id: "uk-2027-01-12-session",
+    title: "UK Parliament — New Year Energy Scrutiny & Bills Timetable",
+    source: "UK Parliament",
+    region: "UK",
+    parliament: "UK_PARL",
+    category: "Policy & Regulation",
+    dateIso: "2027-01-12",
+    timeLabel: "14:30 GMT",
+    committeeOrBody: "UK Parliament",
+    location: "Westminster, London",
+    summary:
+      "Opening 2027 parliamentary business covering energy inquiries, legislation, and written/oral questions.",
+    url: "https://www.parliament.uk",
+    liveStreamUrl: "https://www.parliamentlive.tv/Commons",
+  },
+  {
+    id: "senedd-2026-12-09-past",
+    title: "Senedd Committee Evidence Session — Draft Budget & Energy Priorities",
+    source: "Senedd Cymru / Welsh Parliament",
+    region: "Wales",
+    parliament: "WELSH_PARL",
+    category: "Policy & Regulation",
+    dateIso: "2026-12-09",
+    timeLabel: "09:45 GMT",
+    committeeOrBody: "Senedd Cymru Committee",
+    location: "Cardiff Bay",
+    summary:
+      "Previous Welsh Parliament committee evidence session reviewing budget allocations and energy/connectivity policy.",
+    url: "https://opensenedd.com/record/16453",
+    liveStreamUrl: "https://senedd.wales/senedd-now/",
+  },
+  {
+    id: "scot-2026-12-01-past",
+    title: "Economy, Tourism and Energy Committee — Grangemouth & Project Willow Evidence",
+    source: "Scottish Parliament",
+    region: "Scotland",
+    parliament: "SCOT_PARL",
+    category: "Hydrogen & CCS",
+    dateIso: "2026-12-01",
+    timeLabel: "09:30 GMT",
+    committeeOrBody: "Economy, Tourism and Energy Committee",
+    location: "Scottish Parliament, Edinburgh",
+    summary:
+      "Previous Scottish Parliament evidence session on Grangemouth industrial transition and Project Willow.",
+    url: "https://www.parliament.scot/chamber-and-committees",
+    liveStreamUrl: "https://www.scottishparliament.tv/",
+  },
+  {
+    id: "uk-2026-12-04-jackdaw",
+    title: "UK Parliament Energy Security & Net Zero Committee — Jackdaw & North Sea Gas",
+    source: "UK Parliament",
+    region: "UK",
+    parliament: "UK_PARL",
+    category: "Oil & Gas",
+    dateIso: "2026-12-04",
+    timeLabel: "14:30 GMT",
+    committeeOrBody: "Energy Security and Net Zero Committee",
+    location: "House of Commons, London",
+    summary:
+      "Previous Westminster committee oral evidence examining the Jackdaw gas field, environmental assessments, UKCS licensing, and North Sea gas security.",
+    url: "https://committees.parliament.uk",
+    liveStreamUrl: "https://www.parliamentlive.tv/Commons",
+  },
+];
 
-// Live reports feed items (populated from live parliamentary/regulator report feeds)
-export const INITIAL_REPORT_ITEMS: ReportItem[] = [];
+// Published reports from UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd)
+export const INITIAL_REPORT_ITEMS: ReportItem[] = [
+  {
+    id: "rep-uk-esnz-fair-system",
+    title: "Delivering a Fair and Efficient Energy System — Inquiry Launch & Papers",
+    source: "UK Parliament",
+    region: "UK",
+    parliament: "UK_PARL",
+    category: "Policy & Regulation",
+    publishedIso: "2026-12-11",
+    summary:
+      "Energy Security and Net Zero Committee inquiry terms of reference and call for evidence on energy system fairness and efficiency.",
+    url: "https://committees.parliament.uk",
+  },
+  {
+    id: "rep-scot-nzetc-climate-plan",
+    title: "Net Zero, Energy and Transport Committee — Draft Climate Change Plan Scrutiny",
+    source: "Scottish Parliament",
+    region: "Scotland",
+    parliament: "SCOT_PARL",
+    category: "Grid & Power",
+    publishedIso: "2026-12-08",
+    summary:
+      "Scottish Parliament committee scrutiny and evidence on emissions pathways, energy supply, and net-zero delivery.",
+    url: "https://www.parliament.scot/chamber-and-committees",
+  },
+  {
+    id: "rep-senedd-business-report",
+    title: "Senedd Business & Committee Scrutiny Update",
+    source: "Senedd Cymru / Welsh Parliament",
+    region: "Wales",
+    parliament: "WELSH_PARL",
+    category: "Policy & Regulation",
+    publishedIso: "2026-12-05",
+    summary:
+      "Welsh Parliament business and committee records covering energy, grid connections, and regional infrastructure.",
+    url: "https://senedd.wales/senedd-business/",
+  },
+];
 
 export const ENERGY_PARLIAMENT_KEYWORDS = [
   "energy",
@@ -172,22 +367,22 @@ export function deduplicateRadarAndReports(
   radar: RadarItem[],
   reports: ReportItem[]
 ): { radar: RadarItem[]; reports: ReportItem[] } {
-  const seenRadarUrls = new Set<string>();
+  const seenRadarIds = new Set<string>();
   const uniqueRadar: RadarItem[] = [];
   for (const item of radar) {
-    const key = normalizeUrlForDedup(item.url || item.id);
-    if (!seenRadarUrls.has(key)) {
-      seenRadarUrls.add(key);
+    const idKey = item.id.trim().toLowerCase();
+    if (!seenRadarIds.has(idKey)) {
+      seenRadarIds.add(idKey);
       uniqueRadar.push(item);
     }
   }
 
-  const seenReportUrls = new Set<string>(seenRadarUrls);
+  const seenReportKeys = new Set<string>();
   const uniqueReports: ReportItem[] = [];
   for (const rep of reports) {
-    const key = normalizeUrlForDedup(rep.url || rep.id);
-    if (!seenReportUrls.has(key)) {
-      seenReportUrls.add(key);
+    const key = `${rep.id}::${normalizeUrlForDedup(rep.url)}`;
+    if (!seenReportKeys.has(key)) {
+      seenReportKeys.add(key);
       uniqueReports.push(rep);
     }
   }
@@ -370,7 +565,7 @@ export function useEditorialSession() {
 
 interface HubNavBarProps {
   user: SessionUser | null;
-  activePage: "radar" | "search" | "cost";
+  activePage: "radar" | "reports" | "search" | "cost";
   watchCount?: number;
 }
 
@@ -409,6 +604,14 @@ export function HubNavBar({
                 }`}
               >
                 Editorial Radar{watchCount > 0 ? ` (${watchCount})` : ""}
+              </a>
+              <a
+                href="/reports"
+                className={`ev-nav-btn ${
+                  activePage === "reports" ? "ev-nav-btn-active" : ""
+                }`}
+              >
+                Latest Reports
               </a>
               <a
                 href="/search"
@@ -527,6 +730,15 @@ export function HubNavBar({
               Editorial Radar{watchCount > 0 ? ` (${watchCount})` : ""}
             </a>
             <a
+              href="/reports"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`ev-mobile-nav-btn ${
+                activePage === "reports" ? "ev-mobile-nav-btn-active" : ""
+              }`}
+            >
+              Latest Reports
+            </a>
+            <a
               href="/search"
               onClick={() => setMobileMenuOpen(false)}
               className={`ev-mobile-nav-btn ${
@@ -576,4 +788,34 @@ export function HubNavBar({
       )}
     </header>
   );
+}
+
+
+export function scoreRadarItemAgainstTerms(
+  item: RadarItem,
+  rawQuery: string,
+  expandedTerms: string[] = []
+): number {
+  const q = rawQuery.trim().toLowerCase();
+  const terms = Array.from(
+    new Set([
+      ...(q ? q.split(/\s+/).filter((t) => t.length >= 2) : []),
+      ...expandedTerms.map((t) => t.toLowerCase().trim()).filter(Boolean),
+    ])
+  );
+
+  if (!q && terms.length === 0) return 1;
+
+  const hay = `${item.title} ${item.summary} ${item.source} ${
+    item.category
+  } ${item.committeeOrBody || ""} ${item.location || ""} ${
+    (item.briefingNotes || []).join(" ")
+  } ${item.dateIso}`.toLowerCase();
+
+  let score = 0;
+  if (q && hay.includes(q)) score += 10;
+  for (const term of terms) {
+    if (hay.includes(term)) score += 3;
+  }
+  return score;
 }

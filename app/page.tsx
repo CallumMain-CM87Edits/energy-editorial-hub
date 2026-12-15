@@ -6,20 +6,18 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   HubNavBar,
   INITIAL_RADAR_ITEMS,
-  INITIAL_REPORT_ITEMS,
   ParliamentFilterKey,
   RadarItem,
-  ReportItem,
   WATCHLIST_STORAGE_KEY,
   WatchAssignment,
   addDaysToIsoDate,
-  deduplicateRadarAndReports,
   formatMonthYearUk,
   formatUkShortDate,
   getEndOfMonthIso,
   getGridClassForCount,
   getNextMonthRangeIso,
   getParliamentBucket,
+  scoreRadarItemAgainstTerms,
   getUkTodayIsoDate,
   getWeekEndIsoUk,
   resolveReviewSourceUrl,
@@ -35,25 +33,51 @@ export default function EditorialHubHomePage() {
   const [notificationBanner, setNotificationBanner] = useState<string | null>(
     null
   );
-  const [rawRadarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
-  const [rawReportItems] = useState<ReportItem[]>(INITIAL_REPORT_ITEMS);
+  const [radarItems, setRadarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/radar-feed", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { items?: RadarItem[] } | null) => {
+        if (cancelled || !Array.isArray(data?.items) || data.items.length === 0) {
+          return;
+        }
+        setRadarItems((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          const merged = [...prev];
+          for (const liveItem of data.items || []) {
+            if (liveItem.id && !seen.has(liveItem.id)) {
+              seen.add(liveItem.id);
+              merged.push(liveItem);
+            }
+          }
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Keep baseline items if feed fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [watchList, setWatchList] = useState<WatchAssignment[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<RadarItem | null>(null);
 
   const [pastSearchQuery, setPastSearchQuery] = useState<string>("");
   const [parliamentFilter, setParliamentFilter] =
     useState<ParliamentFilterKey>("ALL");
+  const [useAiNl, setUseAiNl] = useState<boolean>(false);
+  const [nlExpandedTerms, setNlExpandedTerms] = useState<string[]>([]);
+  const [nlIntentNote, setNlIntentNote] = useState<string | null>(null);
+  const [nlLoading, setNlLoading] = useState<boolean>(false);
 
   const todayIso = getUkTodayIsoDate();
   const tomorrowIso = addDaysToIsoDate(todayIso, 1);
   const weekEndIso = getWeekEndIsoUk(todayIso);
   const endOfMonthIso = getEndOfMonthIso(todayIso);
   const nextMonthRange = getNextMonthRangeIso(todayIso);
-
-  const { radar: radarItems, reports: reportItems } = useMemo(
-    () => deduplicateRadarAndReports(rawRadarItems, rawReportItems),
-    [rawRadarItems, rawReportItems]
-  );
 
   const persistWatchList = useCallback((next: WatchAssignment[]) => {
     setWatchList(next);
@@ -145,8 +169,12 @@ export default function EditorialHubHomePage() {
     });
   }, [radarItems, regionFilter, categoryFilter]);
 
+  // Includes all items scheduled for today, including earlier in the day
   const todayItems = useMemo(
-    () => filteredItems.filter((i) => i.dateIso === todayIso),
+    () =>
+      filteredItems
+        .filter((i) => i.dateIso === todayIso)
+        .sort((a, b) => a.timeLabel.localeCompare(b.timeLabel)),
     [filteredItems, todayIso]
   );
 
@@ -193,13 +221,59 @@ export default function EditorialHubHomePage() {
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [filteredItems, nextMonthRange.endIso]);
 
-  const sortedReports = useMemo(
-    () =>
-      [...reportItems].sort((a, b) =>
-        b.publishedIso.localeCompare(a.publishedIso)
-      ),
-    [reportItems]
-  );
+  useEffect(() => {
+    const trimmed = pastSearchQuery.trim();
+    if (trimmed.length < 2) {
+      setNlExpandedTerms([]);
+      setNlIntentNote(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setNlLoading(true);
+      fetch("/api/nl-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ query: trimmed, useAi: useAiNl }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then(
+          (
+            data: {
+              expandedTerms?: string[];
+              parliament?: ParliamentFilterKey;
+              intentSummary?: string;
+            } | null
+          ) => {
+            if (cancelled || !data) return;
+            setNlExpandedTerms(
+              Array.isArray(data.expandedTerms) ? data.expandedTerms : []
+            );
+            setNlIntentNote(data.intentSummary || null);
+            if (
+              data.parliament &&
+              data.parliament !== "ALL" &&
+              parliamentFilter === "ALL"
+            ) {
+              setParliamentFilter(data.parliament);
+            }
+          }
+        )
+        .catch(() => {
+          // Ignore network errors
+        })
+        .finally(() => {
+          if (!cancelled) setNlLoading(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [pastSearchQuery, useAiNl, parliamentFilter]);
 
   const previousEventsFiltered = useMemo(() => {
     const tokens = pastSearchQuery
@@ -208,25 +282,49 @@ export default function EditorialHubHomePage() {
       .split(/\s+/)
       .filter(Boolean);
 
+    const nowLondon = new Date();
+    const currentHm = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(nowLondon);
+
+    const hasQuery =
+      pastSearchQuery.trim().length > 0 || nlExpandedTerms.length > 0;
+
     return radarItems
-      .filter((item) => item.dateIso < todayIso)
+      .filter((item) => {
+        if (item.dateIso < todayIso) return true;
+        if (item.dateIso === todayIso) {
+          const matchHm = item.timeLabel.match(/(\d{1,2}:\d{2})/);
+          if (matchHm) {
+            const hhmm = matchHm[1].padStart(5, "0");
+            return hhmm <= currentHm;
+          }
+        }
+        return false;
+      })
       .filter((item) => {
         if (parliamentFilter !== "ALL") {
           return getParliamentBucket(item) === parliamentFilter;
         }
         return true;
       })
-      .filter((item) => {
-        if (tokens.length === 0) return true;
-        const hay = `${item.title} ${item.summary} ${item.source} ${
-          item.category
-        } ${item.committeeOrBody || ""} ${item.location || ""} ${
-          (item.briefingNotes || []).join(" ")
-        } ${item.dateIso}`.toLowerCase();
-        return tokens.every((tok) => hay.includes(tok));
+      .map((item) => ({
+        item,
+        score: scoreRadarItemAgainstTerms(item, pastSearchQuery, nlExpandedTerms),
+      }))
+      .filter(({ score }) => (!hasQuery ? true : score > 0))
+      .sort((a, b) => {
+        if (hasQuery && b.score !== a.score) return b.score - a.score;
+        if (b.item.dateIso !== a.item.dateIso) {
+          return b.item.dateIso.localeCompare(a.item.dateIso);
+        }
+        return b.item.timeLabel.localeCompare(a.item.timeLabel);
       })
-      .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
-  }, [radarItems, todayIso, parliamentFilter, pastSearchQuery]);
+      .map(({ item }) => item);
+  }, [radarItems, todayIso, parliamentFilter, pastSearchQuery, nlExpandedTerms]);
 
   const renderEventCard = (item: RadarItem) => {
     const subscribers = watchList.filter((w) => w.itemId === item.id);
@@ -371,93 +469,6 @@ export default function EditorialHubHomePage() {
       </article>
     );
   };
-
-  const renderReportCard = (rep: ReportItem) => (
-    <article key={rep.id} className="ev-radar-card">
-      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-            <span
-              className="ev-action-btn"
-              style={{ padding: "2px 7px", fontSize: "10px" }}
-            >
-              {rep.region}
-            </span>
-            <span className="ev-user-badge">{rep.category}</span>
-          </div>
-
-          <span
-            className="tabular-nums"
-            style={{
-              fontSize: "12px",
-              fontWeight: 600,
-              color: "var(--color-text-subtle)",
-            }}
-          >
-            {formatUkShortDate(rep.publishedIso)}
-          </span>
-        </div>
-
-        <h3
-          style={{
-            fontSize: "15px",
-            fontWeight: 700,
-            margin: 0,
-            lineHeight: 1.35,
-          }}
-        >
-          {rep.title}
-        </h3>
-
-        <div
-          style={{
-            fontSize: "12px",
-            fontWeight: 600,
-            color: "var(--color-text-subtle)",
-          }}
-        >
-          Source: {rep.source}
-        </div>
-
-        <p
-          style={{
-            fontSize: "13px",
-            color: "var(--color-text-subtle)",
-            margin: 0,
-            lineHeight: 1.45,
-          }}
-        >
-          {rep.summary}
-        </p>
-      </div>
-
-      <div
-        style={{
-          paddingTop: "10px",
-          borderTop: "1px solid var(--color-border)",
-          display: "flex",
-          justifyContent: "flex-end",
-        }}
-      >
-        <a
-          href={rep.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ev-source-link-btn"
-        >
-          Read Report
-        </a>
-      </div>
-    </article>
-  );
 
   const renderSectionBlock = (
     title: string,
@@ -818,62 +829,6 @@ export default function EditorialHubHomePage() {
             </div>
           </section>
 
-          {/* Latest Reports Section */}
-          <section
-            id="latest-reports"
-            aria-label="Latest Reports"
-            className="ev-section-panel"
-          >
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "8px",
-                marginBottom: "14px",
-              }}
-            >
-              <div>
-                <h2 style={{ fontSize: "18px", fontWeight: 700, margin: 0 }}>
-                  Latest Reports
-                </h2>
-                <p
-                  style={{
-                    fontSize: "13px",
-                    color: "var(--color-text-subtle)",
-                    margin: "3px 0 0",
-                  }}
-                >
-                  Published parliamentary, committee, and regulatory reports
-                  matching energy criteria.
-                </p>
-              </div>
-              <span className="ev-user-badge tabular-nums">
-                {sortedReports.length} Report
-                {sortedReports.length === 1 ? "" : "s"}
-              </span>
-            </div>
-
-            {sortedReports.length === 0 ? (
-              <div
-                style={{
-                  padding: "14px",
-                  borderRadius: "6px",
-                  border: "1px solid var(--color-border)",
-                  fontSize: "13px",
-                  color: "var(--color-text-subtle)",
-                }}
-              >
-                No published energy reports in the live feed yet.
-              </div>
-            ) : (
-              <div className={getGridClassForCount(sortedReports.length, 3)}>
-                {sortedReports.map((rep) => renderReportCard(rep))}
-              </div>
-            )}
-          </section>
-
           {/* Search Previous Events Section at Bottom with ScotParl / UK Parl / Wales Filters */}
           <section
             id="search-previous-events"
@@ -901,8 +856,8 @@ export default function EditorialHubHomePage() {
                     margin: "3px 0 0",
                   }}
                 >
-                  Search past parliamentary sessions and filter quickly across
-                  ScotParl, UK Parl, and Wales.
+                  Search past parliamentary sessions and earlier-day items,
+                  filtered across ScotParl, UK Parl, and Wales.
                 </p>
               </div>
 
@@ -933,34 +888,67 @@ export default function EditorialHubHomePage() {
             <div
               style={{
                 display: "flex",
-                gap: "10px",
-                flexWrap: "wrap",
+                flexDirection: "column",
+                gap: "8px",
                 marginBottom: "16px",
               }}
             >
-              <input
-                type="search"
-                value={pastSearchQuery}
-                onChange={(e) => setPastSearchQuery(e.target.value)}
-                placeholder="Search previous events by keyword, committee, or topic..."
-                aria-label="Search previous events"
+              <div
                 style={{
-                  flex: "1 1 280px",
-                  padding: "8px 12px",
-                  borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--color-border-strong)",
-                  backgroundColor: "var(--color-bg-card)",
-                  fontSize: "13px",
+                  display: "flex",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                  alignItems: "center",
                 }}
-              />
-              {pastSearchQuery.trim() && (
+              >
+                <input
+                  type="search"
+                  value={pastSearchQuery}
+                  onChange={(e) => setPastSearchQuery(e.target.value)}
+                  placeholder="Natural language or keyword search (e.g. 'grangemouth heat scrutiny' or 'jackdaw')..."
+                  aria-label="Search previous events"
+                  style={{
+                    flex: "1 1 280px",
+                    padding: "8px 12px",
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--color-border-strong)",
+                    backgroundColor: "var(--color-bg-card)",
+                    fontSize: "13px",
+                  }}
+                />
                 <button
                   type="button"
-                  onClick={() => setPastSearchQuery("")}
-                  className="ev-action-btn"
+                  onClick={() => setUseAiNl((prev) => !prev)}
+                  className={`ev-watch-btn ${useAiNl ? "ev-watch-btn-active" : ""}`}
                 >
-                  Clear
+                  {useAiNl ? "AI Assist: ON" : "AI Assist: OFF"}
                 </button>
+                {pastSearchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPastSearchQuery("");
+                      setNlExpandedTerms([]);
+                      setNlIntentNote(null);
+                    }}
+                    className="ev-action-btn"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {(nlLoading || nlIntentNote) && (
+                <div
+                  style={{
+                    fontSize: "12px",
+                    color: "var(--color-text-subtle)",
+                  }}
+                >
+                  {nlLoading
+                    ? "Interpreting natural language query..."
+                    : nlIntentNote}
+                </div>
               )}
             </div>
 
