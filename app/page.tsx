@@ -17,6 +17,7 @@ import {
   getNextMonthRangeIso,
   getUkTodayIsoDate,
   getWeekEndIsoUk,
+  resolveReviewSourceUrl,
   triggerBrowserNotification,
   useEditorialSession,
 } from "@/lib/editorial-hub";
@@ -26,7 +27,6 @@ export default function EditorialHubHomePage() {
 
   const [regionFilter, setRegionFilter] = useState<string>("All");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
-  const [showAlertsOnly, setShowAlertsOnly] = useState<boolean>(false);
   const [notificationBanner, setNotificationBanner] = useState<string | null>(
     null
   );
@@ -69,7 +69,7 @@ export default function EditorialHubHomePage() {
         itemTitle: item.title,
         itemDateIso: item.dateIso,
         itemSource: item.source,
-        itemUrl: item.url,
+        itemUrl: resolveReviewSourceUrl(item),
         userId: user.id,
         userName: user.name,
         userRole: user.role,
@@ -112,16 +112,9 @@ export default function EditorialHubHomePage() {
       if (categoryFilter !== "All" && item.category !== categoryFilter) {
         return false;
       }
-      if (
-        showAlertsOnly &&
-        item.alertLevel !== "HIGH" &&
-        item.alertLevel !== "WATCH"
-      ) {
-        return false;
-      }
       return true;
     });
-  }, [radarItems, regionFilter, categoryFilter, showAlertsOnly]);
+  }, [radarItems, regionFilter, categoryFilter]);
 
   const todayItems = useMemo(
     () => filteredItems.filter((i) => i.dateIso === todayIso),
@@ -163,7 +156,7 @@ export default function EditorialHubHomePage() {
     const later = filteredItems.filter((i) => i.dateIso > nextMonthRange.endIso);
     const map = new Map<string, RadarItem[]>();
     for (const item of later) {
-      const ym = item.dateIso.slice(0, 7); // YYYY-MM
+      const ym = item.dateIso.slice(0, 7);
       const list = map.get(ym) || [];
       list.push(item);
       map.set(ym, list);
@@ -171,31 +164,16 @@ export default function EditorialHubHomePage() {
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [filteredItems, nextMonthRange.endIso]);
 
-  const activeAlerts = useMemo(
-    () =>
-      radarItems.filter(
-        (i) =>
-          i.dateIso >= todayIso &&
-          (i.alertLevel === "HIGH" || i.alertLevel === "WATCH")
-      ),
-    [radarItems, todayIso]
-  );
-
   const renderEventCard = (item: RadarItem) => {
     const subscribers = watchList.filter((w) => w.itemId === item.id);
     const isSubscribedByMe = Boolean(
       user && subscribers.some((w) => w.userId === user.id)
     );
-    const isHighAlert = item.alertLevel === "HIGH";
-    const isWatchAlert = item.alertLevel === "WATCH";
+    const reviewHref = resolveReviewSourceUrl(item);
+    const hasDirectStream = Boolean(item.liveStreamUrl);
 
     return (
-      <article
-        key={item.id}
-        className={`ev-radar-card ${
-          isHighAlert || isWatchAlert ? "ev-radar-card-alert" : ""
-        }`}
-      >
+      <article key={item.id} className="ev-radar-card">
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           <div
             style={{
@@ -207,23 +185,11 @@ export default function EditorialHubHomePage() {
             }}
           >
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-              {isHighAlert && (
-                <span className="ev-alert-pill">High Alert</span>
-              )}
-              {isWatchAlert && (
-                <span
-                  className="ev-alert-pill"
-                  style={{
-                    backgroundColor: "#fffbeb",
-                    borderColor: "#fde68a",
-                    color: "#92400e",
-                  }}
-                >
-                  Desk Alert
-                </span>
-              )}
               {item.region && (
-                <span className="ev-action-btn" style={{ padding: "2px 7px", fontSize: "10px" }}>
+                <span
+                  className="ev-action-btn"
+                  style={{ padding: "2px 7px", fontSize: "10px" }}
+                >
                   {item.region}
                 </span>
               )}
@@ -262,21 +228,6 @@ export default function EditorialHubHomePage() {
           >
             Source: {item.source}
           </div>
-
-          {item.alertNote && (
-            <div
-              style={{
-                fontSize: "12px",
-                fontWeight: 600,
-                color: "var(--color-primary)",
-                backgroundColor: "var(--color-primary-light)",
-                padding: "5px 8px",
-                borderRadius: "4px",
-              }}
-            >
-              Alert: {item.alertNote}
-            </div>
-          )}
 
           <p
             style={{
@@ -338,12 +289,12 @@ export default function EditorialHubHomePage() {
             </button>
 
             <a
-              href={item.url}
+              href={reviewHref}
               target="_blank"
               rel="noopener noreferrer"
               className="ev-source-link-btn"
             >
-              Review Source
+              {hasDirectStream ? "Watch Live Stream" : "Review Source"}
             </a>
           </div>
         </div>
@@ -393,11 +344,7 @@ export default function EditorialHubHomePage() {
 
   return (
     <div style={{ minHeight: "100vh" }}>
-      <HubNavBar
-        user={user}
-        activePage="radar"
-        watchCount={watchList.length}
-      />
+      <HubNavBar user={user} activePage="radar" watchCount={watchList.length} />
 
       {!authChecked ? (
         <main className="ev-dashboard-wrap">
@@ -465,63 +412,6 @@ export default function EditorialHubHomePage() {
                 Dismiss
               </button>
             </div>
-          )}
-
-          {/* Active Alerts Bar: highlights upcoming HIGH / WATCH priority items */}
-          {activeAlerts.length > 0 && (
-            <section
-              aria-label="Active Editorial Alerts"
-              style={{
-                backgroundColor: "var(--color-primary-light)",
-                border: "1px solid var(--color-primary-border)",
-                borderRadius: "var(--radius-md)",
-                padding: "14px 18px",
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: "10px",
-                }}
-              >
-                <span className="ev-alert-pill">
-                  {activeAlerts.length} Active Alert
-                  {activeAlerts.length === 1 ? "" : "s"}
-                </span>
-                <span style={{ fontSize: "13px", fontWeight: 700 }}>
-                  {activeAlerts[0].title}
-                </span>
-                {activeAlerts[0].alertNote && (
-                  <span
-                    style={{
-                      fontSize: "12px",
-                      color: "var(--color-text-subtle)",
-                    }}
-                  >
-                    — {activeAlerts[0].alertNote}
-                  </span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowAlertsOnly((prev) => !prev)}
-                className={
-                  showAlertsOnly ? "ev-booking-hub-btn" : "ev-action-btn"
-                }
-              >
-                {showAlertsOnly
-                  ? "Showing Alerts Only (Clear)"
-                  : "Filter to Alerts Only"}
-              </button>
-            </section>
           )}
 
           {/* Shared Watch List Visible to All Users on Homepage */}
@@ -625,7 +515,7 @@ export default function EditorialHubHomePage() {
                         rel="noopener noreferrer"
                         className="ev-action-btn"
                       >
-                        Source
+                        Stream / Source
                       </a>
                       {entry.userId === user.id && (
                         <button

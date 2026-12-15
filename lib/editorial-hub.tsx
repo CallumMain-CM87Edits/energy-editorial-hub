@@ -26,6 +26,8 @@ export interface RadarItem {
   timeLabel: string;
   summary: string;
   url: string;
+  liveStreamUrl?: string;
+  // Parked for future roadmap phase:
   alertLevel?: "HIGH" | "WATCH" | "NORMAL";
   alertNote?: string;
 }
@@ -54,6 +56,12 @@ export interface SearchResultItem {
 
 export const WATCHLIST_STORAGE_KEY = "ev-editorial-shared-watchlist-v2";
 
+export function resolveReviewSourceUrl(item: RadarItem): string {
+  const candidate = (item.liveStreamUrl || item.url || "").trim();
+  if (!candidate) return "https://www.energyvoice.com";
+  return /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+}
+
 export const INITIAL_RADAR_ITEMS: RadarItem[] = [
   {
     id: "rad-1",
@@ -66,8 +74,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Committee session reviewing grid reinforcement timelines, transmission charges, and auction round readiness.",
     url: "https://committees.parliament.uk",
-    alertLevel: "HIGH",
-    alertNote: "Live ministerial evidence due today at 17:00 GMT",
+    liveStreamUrl: "https://www.parliamentlive.tv/Commons",
   },
   {
     id: "rad-2",
@@ -80,8 +87,6 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Technical margin outlook across GB wind generation and North Sea interconnectors.",
     url: "https://www.ofgem.gov.uk",
-    alertLevel: "WATCH",
-    alertNote: "Tight wind margin notice issued for evening peak",
   },
   {
     id: "rad-3",
@@ -94,8 +99,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Witness testimony on industrial decarbonisation, Acorn CCS, and Aberdeen/NE Scotland supply chain skills.",
     url: "https://www.parliament.scot",
-    alertLevel: "HIGH",
-    alertNote: "Key Scottish CCS & just transition witness panel",
+    liveStreamUrl: "https://www.scottishparliament.tv/",
   },
   {
     id: "rad-4",
@@ -108,8 +112,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Welsh Parliament scrutiny on grid connections, onshore/offshore wind delivery, and Welsh public energy ambitions.",
     url: "https://senedd.wales/senedd-business/senedd-timetable/",
-    alertLevel: "WATCH",
-    alertNote: "Welsh grid & energy policy scrutiny session",
+    liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
   {
     id: "rad-5",
@@ -122,8 +125,6 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Harbour investment updates across Scottish and UK east coast fabrication yards.",
     url: "https://www.crownestatescotland.com",
-    alertLevel: "WATCH",
-    alertNote: "Port funding milestone announcement expected",
   },
   {
     id: "rad-6",
@@ -136,7 +137,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Review of South Wales port upgrades, Celtic Sea leasing milestones, and regional transmission links.",
     url: "https://senedd.wales/senedd-business/",
-    alertLevel: "NORMAL",
+    liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
   {
     id: "rad-7",
@@ -149,8 +150,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Administrative strike price and budget guidance ahead of the next renewable auction window.",
     url: "https://www.gov.uk/government/organisations/department-for-energy-security-and-net-zero",
-    alertLevel: "HIGH",
-    alertNote: "Strike price publication triggers immediate desk coverage",
+    liveStreamUrl: "https://www.parliamentlive.tv/Commons",
   },
   {
     id: "rad-8",
@@ -163,7 +163,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Opening 2027 committee and plenary timetable across energy networks, decarbonisation, and industrial policy.",
     url: "https://senedd.wales/senedd-business/senedd-timetable/weekly-timetable/",
-    alertLevel: "NORMAL",
+    liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
   {
     id: "rad-9",
@@ -176,7 +176,6 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Early Q1 2027 policy checkpoints covering hydrogen transport corridors and carbon capture milestones.",
     url: "https://www.energyvoice.com",
-    alertLevel: "NORMAL",
   },
   {
     id: "rad-past-1",
@@ -189,7 +188,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Previous Welsh Parliament evidence session on Draft Budget 2027-28 and energy/connectivity priorities.",
     url: "https://opensenedd.com/record/16453",
-    alertLevel: "NORMAL",
+    liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
   {
     id: "rad-past-2",
@@ -202,7 +201,6 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     summary:
       "Completed licensing award tranche and production efficiency benchmark report for UKCS operators.",
     url: "https://www.nstauthority.co.uk",
-    alertLevel: "NORMAL",
   },
 ];
 
