@@ -59,7 +59,8 @@ const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Offshore Wind",
     dateIso: "2026-12-15",
     timeLabel: "17:00 GMT",
-    summary: "Committee session reviewing grid reinforcement timelines and auction round readiness.",
+    summary:
+      "Committee session reviewing grid reinforcement timelines and auction round readiness.",
     url: "https://www.energyvoice.com",
   },
   {
@@ -69,7 +70,8 @@ const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Policy & Regulation",
     dateIso: "2026-12-16",
     timeLabel: "09:30 GMT",
-    summary: "Witness testimony on industrial decarbonisation, carbon capture, and regional skills.",
+    summary:
+      "Witness testimony on industrial decarbonisation, carbon capture, and regional skills.",
     url: "https://www.energyvoice.com",
   },
   {
@@ -79,7 +81,8 @@ const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Supply Chain",
     dateIso: "2026-12-17",
     timeLabel: "11:00 GMT",
-    summary: "Harbour investment updates across Scottish and UK east coast fabrication yards.",
+    summary:
+      "Harbour investment updates across Scottish and UK east coast fabrication yards.",
     url: "https://www.energyvoice.com",
   },
   {
@@ -89,7 +92,8 @@ const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Oil & Gas",
     dateIso: "2026-12-21",
     timeLabel: "10:00 GMT",
-    summary: "Upcoming decommissioning schedules, well plug-and-abandonment activity, and operator updates.",
+    summary:
+      "Upcoming decommissioning schedules, well plug-and-abandonment activity, and operator updates.",
     url: "https://www.energyvoice.com",
   },
 ];
@@ -129,7 +133,7 @@ function getWeekBoundsUk(todayIso: string): {
 } {
   const [y, m, d] = todayIso.split("-").map((n) => parseInt(n, 10));
   const dateUtc = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
-  const dayOfWeek = (dateUtc.getUTCDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+  const dayOfWeek = (dateUtc.getUTCDay() + 6) % 7;
   const mondayThisWeek = new Date(
     Date.UTC(y, (m || 1) - 1, (d || 1) - dayOfWeek)
   );
@@ -168,19 +172,16 @@ export default function EditorialHubPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<EditorialTab>("radar");
 
-  // Radar state
   const [horizon, setHorizon] = useState<RadarHorizon>("today");
   const [radarCategory, setRadarCategory] = useState<string>("All");
   const [radarPage, setRadarPage] = useState<number>(1);
   const [radarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
 
-  // Desk watch log state
   const [watchEntries, setWatchEntries] = useState<WatchLogEntry[]>([]);
   const [watchTitle, setWatchTitle] = useState("");
   const [watchSource, setWatchSource] = useState("UK Parliament");
   const [watchNotes, setWatchNotes] = useState("");
 
-  // EnergyVoice.com search state
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [searching, setSearching] = useState(false);
@@ -259,10 +260,9 @@ export default function EditorialHubPage() {
     setSearching(true);
     setSearchError(null);
     try {
-      const res = await fetch(
-        `/api/search?q=${encodeURIComponent(q)}`,
-        { credentials: "include" }
-      );
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
+        credentials: "include",
+      });
       if (!res.ok) {
         throw new Error(`Search request failed (${res.status})`);
       }
@@ -270,8 +270,7 @@ export default function EditorialHubPage() {
         results?: SearchResultItem[];
         items?: SearchResultItem[];
       };
-      const items = data.results || data.items || [];
-      setSearchResults(items);
+      setSearchResults(data.results || data.items || []);
     } catch (err) {
       setSearchError(
         err instanceof Error ? err.message : "Unable to search EnergyVoice.com."
@@ -334,7 +333,6 @@ export default function EditorialHubPage() {
 
   return (
     <div style={{ minHeight: "100vh" }}>
-      {/* Top Navigation Bar — placed at top of main JSX return */}
       <header className="ev-header">
         <div className="ev-header-inner">
           <a
@@ -632,9 +630,8 @@ export default function EditorialHubPage() {
                     margin: "4px 0 0",
                   }}
                 >
-                  UK Clock ({todayIso}) · Showing{" "}
-                  {filteredRadarItems.length} item
-                  {filteredRadarItems.length === 1 ? "" : "s"}
+                  UK Clock ({todayIso}) · Showing {filteredRadarItems.length}{" "}
+                  item{filteredRadarItems.length === 1 ? "" : "s"}
                 </p>
               </div>
 
@@ -780,4 +777,385 @@ export default function EditorialHubPage() {
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
-                  margin
+                  marginTop: "12px",
+                  fontSize: "13px",
+                }}
+              >
+                <span>
+                  Page {safePage} of {totalPages}
+                </span>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setRadarPage((p) => Math.max(1, p - 1))}
+                    className="ev-action-btn"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() =>
+                      setRadarPage((p) => Math.min(totalPages, p + 1))
+                    }
+                    className="ev-action-btn"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        ) : activeTab === "watch" ? (
+          <section aria-label="Desk Watch Log">
+            <h1
+              style={{
+                fontSize: "22px",
+                fontWeight: 700,
+                margin: "0 0 14px",
+              }}
+            >
+              Desk Watch Log
+            </h1>
+
+            <form
+              onSubmit={handleAddWatchEntry}
+              style={{
+                backgroundColor: "var(--color-bg-card)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-md)",
+                padding: "16px",
+                marginBottom: "16px",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                gap: "10px",
+                alignItems: "end",
+              }}
+            >
+              <div>
+                <label
+                  htmlFor="watch-title"
+                  style={{
+                    display: "block",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    marginBottom: "4px",
+                  }}
+                >
+                  Story or Alert Headline
+                </label>
+                <input
+                  id="watch-title"
+                  type="text"
+                  value={watchTitle}
+                  onChange={(e) => setWatchTitle(e.target.value)}
+                  placeholder="Enter item to track..."
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--color-border-strong)",
+                    fontSize: "13px",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="watch-source"
+                  style={{
+                    display: "block",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    marginBottom: "4px",
+                  }}
+                >
+                  Source
+                </label>
+                <input
+                  id="watch-source"
+                  type="text"
+                  value={watchSource}
+                  onChange={(e) => setWatchSource(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--color-border-strong)",
+                    fontSize: "13px",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="watch-notes"
+                  style={{
+                    display: "block",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    marginBottom: "4px",
+                  }}
+                >
+                  Desk Notes
+                </label>
+                <input
+                  id="watch-notes"
+                  type="text"
+                  value={watchNotes}
+                  onChange={(e) => setWatchNotes(e.target.value)}
+                  placeholder="Optional context..."
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--color-border-strong)",
+                    fontSize: "13px",
+                  }}
+                />
+              </div>
+
+              <div>
+                <button
+                  type="submit"
+                  className="ev-booking-hub-btn"
+                  style={{
+                    border: "none",
+                    padding: "9px 14px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Add to Watch Log
+                </button>
+              </div>
+            </form>
+
+            <div
+              style={{
+                backgroundColor: "var(--color-bg-card)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-md)",
+                overflow: "hidden",
+              }}
+            >
+              {watchEntries.length === 0 ? (
+                <div
+                  style={{
+                    padding: "20px",
+                    fontSize: "13px",
+                    color: "var(--color-text-subtle)",
+                  }}
+                >
+                  No watched items logged yet.
+                </div>
+              ) : (
+                watchEntries.map((entry, idx) => (
+                  <div
+                    key={entry.id}
+                    style={{
+                      padding: "12px 16px",
+                      borderBottom:
+                        idx === watchEntries.length - 1
+                          ? "none"
+                          : "1px solid var(--color-border)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "14px", fontWeight: 700 }}>
+                        {entry.title}
+                      </div>
+                      <div
+                        className="tabular-nums"
+                        style={{
+                          fontSize: "12px",
+                          color: "var(--color-text-subtle)",
+                        }}
+                      >
+                        {entry.source} · {entry.dateIso}
+                        {entry.notes ? ` · ${entry.notes}` : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveWatchEntry(entry.id)}
+                      className="ev-action-btn"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        ) : activeTab === "search" ? (
+          <section aria-label="EnergyVoice.com Search">
+            <h1
+              style={{
+                fontSize: "22px",
+                fontWeight: 700,
+                margin: "0 0 14px",
+              }}
+            >
+              EnergyVoice.com Search
+            </h1>
+
+            <form
+              onSubmit={handleSearchSubmit}
+              style={{
+                display: "flex",
+                gap: "10px",
+                marginBottom: "16px",
+                flexWrap: "wrap",
+              }}
+            >
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search EnergyVoice.com coverage..."
+                aria-label="Search EnergyVoice.com coverage"
+                style={{
+                  flex: "1 1 280px",
+                  padding: "9px 12px",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--color-border-strong)",
+                  backgroundColor: "var(--color-bg-card)",
+                  fontSize: "13px",
+                }}
+              />
+              <button
+                type="submit"
+                disabled={searching}
+                className="ev-booking-hub-btn"
+                style={{
+                  border: "none",
+                  padding: "9px 16px",
+                  cursor: searching ? "not-allowed" : "pointer",
+                }}
+              >
+                {searching ? "Searching..." : "Search"}
+              </button>
+            </form>
+
+            {searchError && (
+              <div
+                role="alert"
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "var(--radius-sm)",
+                  backgroundColor: "var(--color-primary-light)",
+                  color: "var(--color-primary)",
+                  fontSize: "13px",
+                  marginBottom: "14px",
+                }}
+              >
+                {searchError}
+              </div>
+            )}
+
+            <div
+              style={{
+                backgroundColor: "var(--color-bg-card)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-md)",
+                overflow: "hidden",
+              }}
+            >
+              {searchResults.length === 0 ? (
+                <div
+                  style={{
+                    padding: "20px",
+                    fontSize: "13px",
+                    color: "var(--color-text-subtle)",
+                  }}
+                >
+                  Enter a topic, company, or policy term to search articles.
+                </div>
+              ) : (
+                searchResults.map((res, idx) => (
+                  <div
+                    key={res.id || res.url || idx}
+                    style={{
+                      padding: "14px 18px",
+                      borderBottom:
+                        idx === searchResults.length - 1
+                          ? "none"
+                          : "1px solid var(--color-border)",
+                    }}
+                  >
+                    <a
+                      href={res.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        fontSize: "15px",
+                        fontWeight: 700,
+                        color: "var(--color-primary)",
+                        textDecoration: "underline",
+                      }}
+                    >
+                      {res.title}
+                    </a>
+                    {res.publishedAt && (
+                      <div
+                        className="tabular-nums"
+                        style={{
+                          fontSize: "11px",
+                          color: "var(--color-text-subtle)",
+                          marginTop: "2px",
+                        }}
+                      >
+                        {res.publishedAt}
+                      </div>
+                    )}
+                    {res.excerpt && (
+                      <p
+                        style={{
+                          fontSize: "13px",
+                          color: "var(--color-text-subtle)",
+                          margin: "6px 0 0",
+                        }}
+                      >
+                        {res.excerpt}
+                      </p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        ) : (
+          <section aria-label="Live Cost & Data">
+            <h1
+              style={{
+                fontSize: "22px",
+                fontWeight: 700,
+                margin: "0 0 14px",
+              }}
+            >
+              Live Cost &amp; Data
+            </h1>
+            <div
+              style={{
+                backgroundColor: "var(--color-bg-card)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-md)",
+                padding: "20px",
+                fontSize: "13px",
+                color: "var(--color-text-subtle)",
+              }}
+            >
+              Role-restricted telemetry view for {user.role.replace("_", " ")}{" "}
+              accounts.
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
