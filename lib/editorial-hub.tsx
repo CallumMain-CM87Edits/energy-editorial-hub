@@ -16,18 +16,20 @@ export interface SessionApiResponse {
   user?: SessionUser | null;
 }
 
+export type ParliamentFilterKey = "ALL" | "UK_PARL" | "SCOT_PARL" | "WELSH_PARL";
+
 export interface RadarItem {
   id: string;
   title: string;
   source: string;
   region?: "UK" | "Scotland" | "Wales";
+  parliament?: "UK_PARL" | "SCOT_PARL" | "WELSH_PARL" | "OTHER";
   category: string;
   dateIso: string; // YYYY-MM-DD
   timeLabel: string;
   summary: string;
   url: string;
   liveStreamUrl?: string;
-  // Parked for future roadmap phase:
   alertLevel?: "HIGH" | "WATCH" | "NORMAL";
   alertNote?: string;
 }
@@ -62,12 +64,39 @@ export function resolveReviewSourceUrl(item: RadarItem): string {
   return /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
 }
 
+export function getParliamentBucket(
+  item: RadarItem
+): "UK_PARL" | "SCOT_PARL" | "WELSH_PARL" | "OTHER" {
+  if (item.parliament) return item.parliament;
+  const hay = `${item.source} ${item.title} ${item.region || ""}`.toLowerCase();
+  if (hay.includes("senedd") || hay.includes("welsh") || hay.includes("wales")) {
+    return "WELSH_PARL";
+  }
+  if (
+    hay.includes("scottish parliament") ||
+    hay.includes("holyrood") ||
+    hay.includes("scotland")
+  ) {
+    return "SCOT_PARL";
+  }
+  if (
+    hay.includes("uk parliament") ||
+    hay.includes("westminster") ||
+    hay.includes("commons") ||
+    hay.includes("lords")
+  ) {
+    return "UK_PARL";
+  }
+  return "OTHER";
+}
+
 export const INITIAL_RADAR_ITEMS: RadarItem[] = [
   {
     id: "rad-1",
     title: "North Sea Offshore Wind Leasing & Grid Connection Update",
     source: "UK Parliament / DESNZ",
     region: "UK",
+    parliament: "UK_PARL",
     category: "Offshore Wind",
     dateIso: "2026-12-15",
     timeLabel: "17:00 GMT",
@@ -81,6 +110,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     title: "Ofgem Winter System Operability & Interconnector Briefing",
     source: "Ofgem / NESO",
     region: "UK",
+    parliament: "OTHER",
     category: "Grid & Power",
     dateIso: "2026-12-15",
     timeLabel: "18:30 GMT",
@@ -93,6 +123,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     title: "Scottish Parliament Net Zero & Energy Committee Evidence",
     source: "Scottish Parliament",
     region: "Scotland",
+    parliament: "SCOT_PARL",
     category: "Policy & Regulation",
     dateIso: "2026-12-16",
     timeLabel: "09:30 GMT",
@@ -106,6 +137,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     title: "Senedd Economy, Energy and Connectivity Committee Session",
     source: "Senedd Cymru / Welsh Parliament",
     region: "Wales",
+    parliament: "WELSH_PARL",
     category: "Policy & Regulation",
     dateIso: "2026-12-16",
     timeLabel: "11:00 GMT",
@@ -119,6 +151,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     title: "Floating Wind Supply Chain & Port Infrastructure Briefing",
     source: "Crown Estate Scotland",
     region: "Scotland",
+    parliament: "SCOT_PARL",
     category: "Supply Chain",
     dateIso: "2026-12-18",
     timeLabel: "11:00 GMT",
@@ -131,6 +164,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     title: "Celtic Sea Floating Wind & Welsh Ports Grid Readiness",
     source: "Senedd Cymru / Celtic Sea Cluster",
     region: "Wales",
+    parliament: "WELSH_PARL",
     category: "Offshore Wind",
     dateIso: "2026-12-21",
     timeLabel: "10:00 GMT",
@@ -142,8 +176,9 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
   {
     id: "rad-7",
     title: "Contracts for Difference (CfD) Allocation Round Parameter Notice",
-    source: "DESNZ",
+    source: "DESNZ / UK Parliament",
     region: "UK",
+    parliament: "UK_PARL",
     category: "Offshore Wind",
     dateIso: "2026-12-28",
     timeLabel: "12:00 GMT",
@@ -155,8 +190,9 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
   {
     id: "rad-8",
     title: "January 2027 Senedd & Westminster Energy Scrutiny Kickoff",
-    source: "Senedd Cymru / UK Parliament",
+    source: "Senedd Cymru / Welsh Parliament",
     region: "Wales",
+    parliament: "WELSH_PARL",
     category: "Grid & Power",
     dateIso: "2027-01-12",
     timeLabel: "09:45 GMT",
@@ -170,6 +206,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     title: "February 2027 North Sea & Hydrogen Policy Round",
     source: "Industry & Policy Desk",
     region: "UK",
+    parliament: "OTHER",
     category: "Hydrogen & CCS",
     dateIso: "2027-02-10",
     timeLabel: "10:30 GMT",
@@ -182,6 +219,7 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     title: "Senedd Climate Change & Energy Committee Evidence (Dec 2026)",
     source: "Senedd Cymru / Welsh Parliament",
     region: "Wales",
+    parliament: "WELSH_PARL",
     category: "Policy & Regulation",
     dateIso: "2026-12-09",
     timeLabel: "09:45 GMT",
@@ -192,15 +230,31 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
   },
   {
     id: "rad-past-2",
-    title: "NSTA North Sea Production & Licensing Round Tranche Update",
-    source: "NSTA",
-    region: "UK",
-    category: "Oil & Gas",
-    dateIso: "2026-12-10",
-    timeLabel: "09:00 GMT",
+    title: "Scottish Parliament Net Zero Committee Grid Connection Session",
+    source: "Scottish Parliament",
+    region: "Scotland",
+    parliament: "SCOT_PARL",
+    category: "Grid & Power",
+    dateIso: "2026-12-07",
+    timeLabel: "10:00 GMT",
     summary:
-      "Completed licensing award tranche and production efficiency benchmark report for UKCS operators.",
-    url: "https://www.nstauthority.co.uk",
+      "Previous Holyrood committee evidence on north-of-Scotland transmission upgrades and connection queues.",
+    url: "https://www.parliament.scot",
+    liveStreamUrl: "https://www.scottishparliament.tv/",
+  },
+  {
+    id: "rad-past-3",
+    title: "UK Parliament Energy Security & Net Zero Committee North Sea Inquiry",
+    source: "UK Parliament",
+    region: "UK",
+    parliament: "UK_PARL",
+    category: "Oil & Gas",
+    dateIso: "2026-12-04",
+    timeLabel: "14:30 GMT",
+    summary:
+      "Previous Westminster committee oral evidence on licensing, investment stability, and energy security.",
+    url: "https://committees.parliament.uk",
+    liveStreamUrl: "https://www.parliamentlive.tv/Commons",
   },
 ];
 
@@ -286,9 +340,9 @@ export function formatMonthYearUk(yearMonth: string): string {
   }).format(dt);
 }
 
+// Always use the standard 2-column grid when there is 1 or 2 items in a section
 export function getGridClassForCount(count: number, maxCols: 2 | 3 = 3): string {
-  if (count <= 1) return "ev-cards-grid-1";
-  if (count === 2) return "ev-cards-grid-2";
+  if (count <= 2) return "ev-cards-grid-2";
   return maxCols === 2 ? "ev-cards-grid-2" : "ev-cards-grid-3";
 }
 

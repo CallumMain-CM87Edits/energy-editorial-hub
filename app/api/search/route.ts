@@ -7,6 +7,7 @@ interface WpSearchItem {
   title?: string;
   url?: string;
   subtype?: string;
+  date?: string;
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -23,14 +24,73 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get("q") || "").trim();
 
-  if (!query) {
-    return NextResponse.json({ results: [] }, { status: 200 });
+  // Fetch recent EnergyVoice articles via RSS feed (has exact pubDate & description)
+  try {
+    const rssUrl = query
+      ? `https://www.energyvoice.com/feed/?s=${encodeURIComponent(query)}`
+      : "https://www.energyvoice.com/feed/";
+
+    const rssRes = await fetch(rssUrl, {
+      headers: {
+        Accept: "application/rss+xml, application/xml, text/xml, */*",
+        "User-Agent": "EnergyVoiceEditorialHub/1.0",
+      },
+    });
+
+    if (rssRes.ok) {
+      const xml = await rssRes.text();
+      const itemMatches = Array.from(
+        xml.matchAll(/<item>([\s\S]*?)<\/item>/g)
+      ).slice(0, 10);
+
+      if (itemMatches.length > 0) {
+        const results = itemMatches.map((match, idx) => {
+          const block = match[1] || "";
+          const rawTitle =
+            block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>/)?.[1] ||
+            block.match(/<title>([\s\S]*?)<\/title>/)?.[1] ||
+            "Energy Voice Article";
+          const link =
+            block.match(/<link>([\s\S]*?)<\/link>/)?.[1]?.trim() ||
+            "https://www.energyvoice.com";
+          const pubDate =
+            block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]?.trim() || "";
+          const rawDesc =
+            block.match(
+              /<description><!\[CDATA\[([\s\S]*?)\]\]><\/description>/
+            )?.[1] ||
+            block.match(/<description>([\s\S]*?)<\/description>/)?.[1] ||
+            "";
+          const cleanDesc = decodeHtmlEntities(
+            rawDesc.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
+          );
+          const parsedTs = pubDate ? Date.parse(pubDate) : 0;
+
+          return {
+            id: `ev-rss-${idx}`,
+            title: decodeHtmlEntities(rawTitle),
+            url: link,
+            excerpt: cleanDesc || "EnergyVoice.com",
+            publishedAt: pubDate,
+            publishedTs: Number.isNaN(parsedTs) ? 0 : parsedTs,
+          };
+        });
+
+        results.sort((a, b) => (b.publishedTs || 0) - (a.publishedTs || 0));
+        return NextResponse.json({ results: results.slice(0, 10) }, { status: 200 });
+      }
+    }
+  } catch {
+    // Fall through to WordPress REST search API
   }
 
+  // Fallback to WordPress REST search API (up to 10 items)
   try {
-    const wpUrl = `https://www.energyvoice.com/wp-json/wp/v2/search?search=${encodeURIComponent(
-      query
-    )}&per_page=30`;
+    const wpUrl = query
+      ? `https://www.energyvoice.com/wp-json/wp/v2/search?search=${encodeURIComponent(
+          query
+        )}&per_page=10`
+      : "https://www.energyvoice.com/wp-json/wp/v2/search?per_page=10";
 
     const res = await fetch(wpUrl, {
       headers: {
@@ -41,79 +101,25 @@ export async function GET(request: NextRequest) {
 
     if (res.ok) {
       const data = (await res.json()) as WpSearchItem[];
-      const results = (Array.isArray(data) ? data : []).map((item, idx) => ({
-        id: String(item.id ?? idx),
-        title: decodeHtmlEntities(item.title || "Untitled Energy Voice Article"),
-        url: item.url || "https://www.energyvoice.com",
-        excerpt: item.subtype
-          ? `EnergyVoice.com · ${item.subtype.toUpperCase()}`
-          : "EnergyVoice.com Coverage",
-        publishedAt: "",
-        publishedTs: Number(item.id ?? 0),
-      }));
+      const results = (Array.isArray(data) ? data : [])
+        .slice(0, 10)
+        .map((item, idx) => ({
+          id: String(item.id ?? idx),
+          title: decodeHtmlEntities(item.title || "Untitled Energy Voice Article"),
+          url: item.url || "https://www.energyvoice.com",
+          excerpt: item.subtype
+            ? `EnergyVoice.com · ${item.subtype.toUpperCase()}`
+            : "EnergyVoice.com Coverage",
+          publishedAt: item.date || "",
+          publishedTs: item.date ? Date.parse(item.date) || Number(item.id ?? 0) : Number(item.id ?? 0),
+        }));
 
-      if (results.length > 0) {
-        return NextResponse.json({ results }, { status: 200 });
-      }
+      results.sort((a, b) => (b.publishedTs || 0) - (a.publishedTs || 0));
+      return NextResponse.json({ results }, { status: 200 });
     }
   } catch {
-    // Fall through to RSS search fallback
+    // Fall through
   }
 
-  try {
-    const rssUrl = `https://www.energyvoice.com/feed/?s=${encodeURIComponent(
-      query
-    )}`;
-    const rssRes = await fetch(rssUrl, {
-      headers: { "User-Agent": "EnergyVoiceEditorialHub/1.0" },
-    });
-    if (rssRes.ok) {
-      const xml = await rssRes.text();
-      const itemMatches = Array.from(
-        xml.matchAll(/<item>([\s\S]*?)<\/item>/g)
-      ).slice(0, 30);
-      const results = itemMatches.map((match, idx) => {
-        const block = match[1] || "";
-        const rawTitle =
-          block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>/)?.[1] ||
-          block.match(/<title>([\s\S]*?)<\/title>/)?.[1] ||
-          "Energy Voice Article";
-        const link =
-          block.match(/<link>([\s\S]*?)<\/link>/)?.[1]?.trim() ||
-          "https://www.energyvoice.com";
-        const pubDate =
-          block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]?.trim() || "";
-        const parsedTs = pubDate ? Date.parse(pubDate) : 0;
-        return {
-          id: `rss-${idx}`,
-          title: decodeHtmlEntities(rawTitle),
-          url: link,
-          excerpt: "EnergyVoice.com Feed Coverage",
-          publishedAt: pubDate,
-          publishedTs: Number.isNaN(parsedTs) ? 0 : parsedTs,
-        };
-      });
-      if (results.length > 0) {
-        return NextResponse.json({ results }, { status: 200 });
-      }
-    }
-  } catch {
-    // Fall through to direct site link
-  }
-
-  return NextResponse.json(
-    {
-      results: [
-        {
-          id: "ev-direct",
-          title: `Open "${query}" search results on EnergyVoice.com`,
-          url: `https://www.energyvoice.com/?s=${encodeURIComponent(query)}`,
-          excerpt: "View full EnergyVoice.com search results in a new tab.",
-          publishedAt: "",
-          publishedTs: 0,
-        },
-      ],
-    },
-    { status: 200 }
-  );
+  return NextResponse.json({ results: [] }, { status: 200 });
 }

@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   HubNavBar,
   INITIAL_RADAR_ITEMS,
+  ParliamentFilterKey,
   RadarItem,
   WATCHLIST_STORAGE_KEY,
   WatchAssignment,
@@ -15,6 +16,7 @@ import {
   getEndOfMonthIso,
   getGridClassForCount,
   getNextMonthRangeIso,
+  getParliamentBucket,
   getUkTodayIsoDate,
   getWeekEndIsoUk,
   resolveReviewSourceUrl,
@@ -32,6 +34,11 @@ export default function EditorialHubHomePage() {
   );
   const [radarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
   const [watchList, setWatchList] = useState<WatchAssignment[]>([]);
+
+  // Bottom "Search Previous Events" state with ScotParl / UK Parl / Wales quick filters
+  const [pastSearchQuery, setPastSearchQuery] = useState<string>("");
+  const [parliamentFilter, setParliamentFilter] =
+    useState<ParliamentFilterKey>("ALL");
 
   useEffect(() => {
     try {
@@ -163,6 +170,25 @@ export default function EditorialHubHomePage() {
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [filteredItems, nextMonthRange.endIso]);
+
+  const previousEventsFiltered = useMemo(() => {
+    const q = pastSearchQuery.trim().toLowerCase();
+    return radarItems
+      .filter((item) => item.dateIso < todayIso)
+      .filter((item) => {
+        if (parliamentFilter !== "ALL") {
+          return getParliamentBucket(item) === parliamentFilter;
+        }
+        return true;
+      })
+      .filter((item) => {
+        if (!q) return true;
+        const hay =
+          `${item.title} ${item.summary} ${item.source} ${item.category} ${item.dateIso}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+  }, [radarItems, todayIso, parliamentFilter, pastSearchQuery]);
 
   const renderEventCard = (item: RadarItem) => {
     const subscribers = watchList.filter((w) => w.itemId === item.id);
@@ -657,6 +683,115 @@ export default function EditorialHubHomePage() {
                 )
               )}
             </div>
+          </section>
+
+          {/* Search Previous Events Section at Bottom with ScotParl / UK Parl / Wales Filters */}
+          <section
+            id="search-previous-events"
+            aria-label="Search Previous Events"
+            className="ev-section-panel"
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                marginBottom: "14px",
+              }}
+            >
+              <div>
+                <h2 style={{ fontSize: "18px", fontWeight: 700, margin: 0 }}>
+                  Search Previous Events
+                </h2>
+                <p
+                  style={{
+                    fontSize: "13px",
+                    color: "var(--color-text-subtle)",
+                    margin: "3px 0 0",
+                  }}
+                >
+                  Search past sessions and filter quickly across ScotParl, UK
+                  Parl, and Wales.
+                </p>
+              </div>
+
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                {(
+                  [
+                    { id: "ALL", label: "All Previous" },
+                    { id: "SCOT_PARL", label: "ScotParl" },
+                    { id: "UK_PARL", label: "UK Parl" },
+                    { id: "WELSH_PARL", label: "Wales" },
+                  ] as { id: ParliamentFilterKey; label: string }[]
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setParliamentFilter(pill.id)}
+                    className={`ev-nav-btn ${
+                      parliamentFilter === pill.id ? "ev-nav-btn-active" : ""
+                    }`}
+                    style={{ border: "1px solid var(--color-border)" }}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+                marginBottom: "16px",
+              }}
+            >
+              <input
+                type="search"
+                value={pastSearchQuery}
+                onChange={(e) => setPastSearchQuery(e.target.value)}
+                placeholder="Search previous events by keyword, committee, or topic..."
+                aria-label="Search previous events"
+                style={{
+                  flex: "1 1 280px",
+                  padding: "8px 12px",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--color-border-strong)",
+                  backgroundColor: "var(--color-bg-card)",
+                  fontSize: "13px",
+                }}
+              />
+              {pastSearchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setPastSearchQuery("")}
+                  className="ev-action-btn"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {previousEventsFiltered.length === 0 ? (
+              <div
+                style={{
+                  padding: "14px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--color-border)",
+                  fontSize: "13px",
+                  color: "var(--color-text-subtle)",
+                }}
+              >
+                No previous events match the selected parliament filter or search.
+              </div>
+            ) : (
+              <div className={getGridClassForCount(previousEventsFiltered.length, 3)}>
+                {previousEventsFiltered.map((item) => renderEventCard(item))}
+              </div>
+            )}
           </section>
         </main>
       )}
