@@ -55,7 +55,6 @@ export default function EditorialHubHomePage() {
     }
   }, []);
 
-  // Load watchlist & clear items expired at the end of previous UK days
   useEffect(() => {
     try {
       const saved = localStorage.getItem(WATCHLIST_STORAGE_KEY);
@@ -495,9 +494,9 @@ export default function EditorialHubHomePage() {
                     margin: "2px 0 0",
                   }}
                 >
-                  Click <strong>Subscribe</strong> on any event card for browser
-                  alerts; items automatically clear at the end of their event
-                  day.
+                  Click <strong>Subscribe</strong> on any live event card for
+                  browser alerts; items automatically clear at the end of their
+                  event day.
                 </p>
               </div>
               <span className="ev-user-badge tabular-nums">
@@ -612,7 +611,8 @@ export default function EditorialHubHomePage() {
                     margin: "3px 0 0",
                   }}
                 >
-                  UK Clock ({todayIso}) · Click any card for full event details
+                  UK Clock ({todayIso}) · UK Parliament, Scottish Parliament
+                  &amp; Welsh Parliament (Senedd)
                 </p>
               </div>
 
@@ -638,10 +638,10 @@ export default function EditorialHubHomePage() {
                     fontWeight: 600,
                   }}
                 >
-                  <option value="All">All Regions</option>
-                  <option value="UK">UK / Westminster</option>
-                  <option value="Scotland">Scotland / Holyrood</option>
-                  <option value="Wales">Wales / Senedd</option>
+                  <option value="All">All Parliaments</option>
+                  <option value="UK">UK Parliament</option>
+                  <option value="Scotland">Scottish Parliament</option>
+                  <option value="Wales">Welsh Parliament (Senedd)</option>
                 </select>
 
                 <select
@@ -677,38 +677,38 @@ export default function EditorialHubHomePage() {
               {renderSectionBlock(
                 `Today (${formatUkShortDate(todayIso)})`,
                 todayItems,
-                "No radar events scheduled for today under the current filter."
+                "No live parliamentary events scheduled for today."
               )}
 
               {renderSectionBlock(
                 `Tomorrow (${formatUkShortDate(tomorrowIso)})`,
                 tomorrowItems,
-                "No radar events scheduled for tomorrow under the current filter."
+                "No live parliamentary events scheduled for tomorrow."
               )}
 
               {renderSectionBlock(
                 "Rest of This Week",
                 restOfWeekItems,
-                "No additional events scheduled for the rest of this week."
+                "No additional live parliamentary events scheduled for the rest of this week."
               )}
 
               {renderSectionBlock(
                 `Rest of ${formatMonthYearUk(todayIso.slice(0, 7))}`,
                 restOfMonthItems,
-                "No further events scheduled through the end of the current month."
+                "No further live parliamentary events scheduled through the end of the current month."
               )}
 
               {renderSectionBlock(
                 nextMonthRange.label,
                 nextMonthItems,
-                `No events scheduled yet for ${nextMonthRange.label}.`
+                `No live parliamentary events scheduled yet for ${nextMonthRange.label}.`
               )}
 
               {furtherMonthGroups.map(([ym, items]) =>
                 renderSectionBlock(
                   formatMonthYearUk(ym),
                   items,
-                  `No events scheduled for ${formatMonthYearUk(ym)}.`
+                  `No live parliamentary events scheduled for ${formatMonthYearUk(ym)}.`
                 )
               )}
             </div>
@@ -741,8 +741,8 @@ export default function EditorialHubHomePage() {
                     margin: "3px 0 0",
                   }}
                 >
-                  Search past sessions (such as Jackdaw) and filter quickly
-                  across ScotParl, UK Parl, and Wales.
+                  Search past parliamentary sessions and filter quickly across
+                  ScotParl, UK Parl, and Wales.
                 </p>
               </div>
 
@@ -782,7 +782,7 @@ export default function EditorialHubHomePage() {
                 type="search"
                 value={pastSearchQuery}
                 onChange={(e) => setPastSearchQuery(e.target.value)}
-                placeholder="Search previous events (e.g. jackdaw, budget, grid, wind)..."
+                placeholder="Search previous events by keyword, committee, or topic..."
                 aria-label="Search previous events"
                 style={{
                   flex: "1 1 280px",
@@ -814,7 +814,8 @@ export default function EditorialHubHomePage() {
                   color: "var(--color-text-subtle)",
                 }}
               >
-                No previous events match the selected parliament filter or search.
+                No previous parliamentary events match the selected filter or
+                search.
               </div>
             ) : (
               <div
@@ -827,7 +828,6 @@ export default function EditorialHubHomePage() {
         </main>
       )}
 
-      {/* Event Details Modal when clicking an event card */}
       {selectedEvent && (
         <div
           role="dialog"
