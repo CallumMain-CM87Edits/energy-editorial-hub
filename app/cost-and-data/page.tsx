@@ -9,14 +9,21 @@ import {
   WATCHLIST_STORAGE_KEY,
   WatchAssignment,
   getParliamentBucket,
+  getUkTodayIsoDate,
   useEditorialSession,
 } from "@/lib/editorial-hub";
+
+const DAILY_NEURON_QUOTA = 10000;
+const NEURONS_STORAGE_KEY = "ev-cf-ai-neurons-v1";
 
 export default function LiveCostAndDataPage() {
   const { user, authChecked, isAdmin } = useEditorialSession();
   const [watchCount, setWatchCount] = useState(0);
   const [evArticleCount, setEvArticleCount] = useState<number | null>(null);
   const [evStatusLabel, setEvStatusLabel] = useState("Checking feed...");
+  const [neuronsUsedToday, setNeuronsUsedToday] = useState<number>(0);
+
+  const todayIso = getUkTodayIsoDate();
 
   useEffect(() => {
     try {
@@ -29,6 +36,22 @@ export default function LiveCostAndDataPage() {
       // Ignore storage errors
     }
   }, []);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(NEURONS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { dateIso?: string; used?: number };
+        if (parsed.dateIso === todayIso && typeof parsed.used === "number") {
+          setNeuronsUsedToday(Math.max(0, Math.min(DAILY_NEURON_QUOTA, parsed.used)));
+        } else {
+          setNeuronsUsedToday(0);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [todayIso]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -52,6 +75,7 @@ export default function LiveCostAndDataPage() {
     };
   }, [isAdmin]);
 
+  const neuronsRemaining = Math.max(0, DAILY_NEURON_QUOTA - neuronsUsedToday);
   const ukCount = INITIAL_RADAR_ITEMS.filter(
     (i) => getParliamentBucket(i) === "UK_PARL"
   ).length;
@@ -140,8 +164,8 @@ export default function LiveCostAndDataPage() {
                     margin: "3px 0 0",
                   }}
                 >
-                  Live hub telemetry &amp; cost breakdown for {user.name} (
-                  {user.role})
+                  Live hub telemetry &amp; Cloudflare Workers AI allocation for{" "}
+                  {user.name} ({user.role})
                 </p>
               </div>
               <span className="ev-user-badge">ADMIN ACCESS</span>
@@ -164,23 +188,27 @@ export default function LiveCostAndDataPage() {
                     textTransform: "uppercase",
                   }}
                 >
-                  Estimated External Search &amp; Feed Cost
+                  Cloudflare Neurons Remaining (Daily)
                 </div>
                 <div
                   className="tabular-nums"
                   style={{ fontSize: "20px", fontWeight: 700, marginTop: "4px" }}
                 >
-                  $0.00 / mo
+                  {neuronsRemaining.toLocaleString()} /{" "}
+                  {DAILY_NEURON_QUOTA.toLocaleString()}
                 </div>
                 <div
+                  className="tabular-nums"
                   style={{
                     fontSize: "12px",
                     color: "var(--color-text-subtle)",
                     marginTop: "4px",
                   }}
                 >
-                  Direct EnergyVoice RSS/WP feed &amp; browser notifications;
-                  runs on existing Cloudflare Pages/Workers allocation.
+                  {neuronsUsedToday.toLocaleString()} tracked used today (
+                  {todayIso}). Exact live quota balance is not exposed in
+                  Workers runtime; view exact billing metrics in the Cloudflare
+                  Dashboard.
                 </div>
               </div>
 

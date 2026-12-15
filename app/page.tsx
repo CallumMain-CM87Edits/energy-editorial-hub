@@ -68,7 +68,7 @@ export default function EditorialHubHomePage() {
   const [pastSearchQuery, setPastSearchQuery] = useState<string>("");
   const [parliamentFilter, setParliamentFilter] =
     useState<ParliamentFilterKey>("ALL");
-  const [useAiNl, setUseAiNl] = useState<boolean>(false);
+  const [useAiNl, setUseAiNl] = useState<boolean>(true);
   const [nlExpandedTerms, setNlExpandedTerms] = useState<string[]>([]);
   const [nlIntentNote, setNlIntentNote] = useState<string | null>(null);
   const [nlLoading, setNlLoading] = useState<boolean>(false);

@@ -9,16 +9,18 @@ import {
   ParliamentFilterKey,
   ReportItem,
   formatUkShortDate,
-  getGridClassForCount,
   getParliamentBucket,
   useEditorialSession,
 } from "@/lib/editorial-hub";
+
+const PAGE_SIZE = 10;
 
 export default function LatestReportsPage() {
   const { user, authChecked } = useEditorialSession();
   const [query, setQuery] = useState("");
   const [parliamentFilter, setParliamentFilter] =
     useState<ParliamentFilterKey>("ALL");
+  const [page, setPage] = useState(1);
 
   const filteredReports = useMemo(() => {
     const tokens = query
@@ -43,28 +45,36 @@ export default function LatestReportsPage() {
       .sort((a, b) => b.publishedIso.localeCompare(a.publishedIso));
   }, [query, parliamentFilter]);
 
-  const renderReportCard = (rep: ReportItem) => (
-    <article key={rep.id} className="ev-radar-card">
-      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-            <span
-              className="ev-action-btn"
-              style={{ padding: "2px 7px", fontSize: "10px" }}
-            >
-              {rep.region}
-            </span>
-            <span className="ev-user-badge">{rep.category}</span>
-          </div>
+  const totalPages = Math.max(1, Math.ceil(filteredReports.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedReports = filteredReports.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
+  const renderReportRow = (rep: ReportItem, idx: number) => (
+    <li
+      key={rep.id}
+      style={{
+        padding: "14px 16px",
+        borderBottom:
+          idx === paginatedReports.length - 1
+            ? "none"
+            : "1px solid var(--color-border)",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: "14px",
+        flexWrap: "wrap",
+        backgroundColor: "var(--color-bg-card)",
+      }}
+    >
+      <div style={{ maxWidth: "820px", display: "flex", flexDirection: "column", gap: "6px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+          <span className="ev-action-btn" style={{ padding: "2px 7px", fontSize: "10px" }}>
+            {rep.region}
+          </span>
+          <span className="ev-user-badge">{rep.category}</span>
           <span
             className="tabular-nums"
             style={{
@@ -73,30 +83,13 @@ export default function LatestReportsPage() {
               color: "var(--color-text-subtle)",
             }}
           >
-            {formatUkShortDate(rep.publishedIso)}
+            {formatUkShortDate(rep.publishedIso)} · {rep.source}
           </span>
         </div>
 
-        <h2
-          style={{
-            fontSize: "15px",
-            fontWeight: 700,
-            margin: 0,
-            lineHeight: 1.35,
-          }}
-        >
+        <h2 style={{ fontSize: "15px", fontWeight: 700, margin: 0, lineHeight: 1.35 }}>
           {rep.title}
         </h2>
-
-        <div
-          style={{
-            fontSize: "12px",
-            fontWeight: 600,
-            color: "var(--color-text-subtle)",
-          }}
-        >
-          Source: {rep.source}
-        </div>
 
         <p
           style={{
@@ -110,24 +103,15 @@ export default function LatestReportsPage() {
         </p>
       </div>
 
-      <div
-        style={{
-          paddingTop: "10px",
-          borderTop: "1px solid var(--color-border)",
-          display: "flex",
-          justifyContent: "flex-end",
-        }}
+      <a
+        href={rep.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="ev-source-link-btn"
       >
-        <a
-          href={rep.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ev-source-link-btn"
-        >
-          Read Report
-        </a>
-      </div>
-    </article>
+        Read Report
+      </a>
+    </li>
   );
 
   return (
@@ -181,14 +165,15 @@ export default function LatestReportsPage() {
                   Latest Reports
                 </h1>
                 <p
+                  className="tabular-nums"
                   style={{
                     fontSize: "13px",
                     color: "var(--color-text-subtle)",
                     margin: "3px 0 0",
                   }}
                 >
-                  Published parliamentary, committee, and regulatory reports
-                  across UK Parliament, Scottish Parliament, and Senedd Cymru.
+                  {filteredReports.length} report{filteredReports.length === 1 ? "" : "s"} ·
+                  Showing {PAGE_SIZE} per page
                 </p>
               </div>
 
@@ -204,7 +189,10 @@ export default function LatestReportsPage() {
                   <button
                     key={pill.id}
                     type="button"
-                    onClick={() => setParliamentFilter(pill.id)}
+                    onClick={() => {
+                      setParliamentFilter(pill.id);
+                      setPage(1);
+                    }}
                     className={`ev-nav-btn ${
                       parliamentFilter === pill.id ? "ev-nav-btn-active" : ""
                     }`}
@@ -220,7 +208,10 @@ export default function LatestReportsPage() {
               <input
                 type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Filter reports by keyword, committee, or topic..."
                 aria-label="Filter reports"
                 style={{
@@ -234,7 +225,7 @@ export default function LatestReportsPage() {
               />
             </div>
 
-            {filteredReports.length === 0 ? (
+            {paginatedReports.length === 0 ? (
               <div
                 style={{
                   padding: "14px",
@@ -247,8 +238,52 @@ export default function LatestReportsPage() {
                 No published reports match the current filter.
               </div>
             ) : (
-              <div className={getGridClassForCount(filteredReports.length, 3)}>
-                {filteredReports.map((rep) => renderReportCard(rep))}
+              <ul
+                style={{
+                  listStyle: "none",
+                  margin: 0,
+                  padding: 0,
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "6px",
+                  overflow: "hidden",
+                }}
+              >
+                {paginatedReports.map((rep, idx) => renderReportRow(rep, idx))}
+              </ul>
+            )}
+
+            {filteredReports.length > PAGE_SIZE && (
+              <div
+                className="tabular-nums"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginTop: "14px",
+                  fontSize: "13px",
+                }}
+              >
+                <span>
+                  Page {safePage} of {totalPages} ({filteredReports.length} total)
+                </span>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="ev-action-btn"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="ev-action-btn"
+                  >
+                    Next
+                  </button>
+                </div>
               </div>
             )}
           </section>

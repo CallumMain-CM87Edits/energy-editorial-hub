@@ -22,7 +22,7 @@ export default function EnergyVoiceSearchPage() {
   const { user, authChecked } = useEditorialSession();
 
   const [query, setQuery] = useState("");
-  const [useAiNl, setUseAiNl] = useState(false);
+  const [useAiNl, setUseAiNl] = useState(true);
   const [nlSummary, setNlSummary] = useState<string | null>(null);
   const [articles, setArticles] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -115,7 +115,7 @@ export default function EnergyVoiceSearchPage() {
 
   useEffect(() => {
     if (user) {
-      loadArticles("", false);
+      loadArticles("", true);
     }
   }, [user, loadArticles]);
 
