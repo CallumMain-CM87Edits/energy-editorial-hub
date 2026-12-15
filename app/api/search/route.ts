@@ -15,6 +15,16 @@ interface WpPostItem {
   };
 }
 
+export interface SearchArticleResult {
+  id: string;
+  title: string;
+  author?: string;
+  excerpt: string;
+  url: string;
+  publishedAt?: string;
+  publishedTs?: number;
+}
+
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&#8217;|&#8216;/g, "'")
@@ -35,17 +45,8 @@ function stripHtml(html: string): string {
   );
 }
 
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const query = (searchParams.get("q") || "").trim();
-  const cacheKey = `ev-search:${query.toLowerCase() || "__latest__"}`;
-
-  const { data: results, cached } = await getCachedOrFetch(
-    cacheKey,
-    5 * 60 * 1000,
-    async () => {
-
-  // 1) RSS search/latest feed includes author (<dc:creator>), excerpt (<description>), and pubDate
+async function fetchLiveSearchResults(query: string): Promise<SearchArticleResult[]> {
+  // 1) RSS search/latest feed
   try {
     const rssUrl = query
       ? `https://www.energyvoice.com/feed/?s=${encodeURIComponent(query)}`
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
     const rssRes = await fetch(rssUrl, {
       headers: {
         Accept: "application/rss+xml, application/xml, text/xml, */*",
-        "User-Agent": "EnergyVoiceEditorialHub/1.0",
+        "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
       },
     });
 
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
       ).slice(0, 10);
 
       if (itemMatches.length > 0) {
-        const results = itemMatches.map((match, idx) => {
+        const mapped = itemMatches.map((match, idx) => {
           const block = match[1] || "";
           const rawTitle =
             block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>/)?.[1] ||
@@ -102,18 +103,15 @@ export async function GET(request: NextRequest) {
           };
         });
 
-        results.sort((a, b) => (b.publishedTs || 0) - (a.publishedTs || 0));
-        return NextResponse.json(
-          { results: results.slice(0, 10) },
-          { status: 200 }
-        );
+        mapped.sort((a, b) => (b.publishedTs || 0) - (a.publishedTs || 0));
+        return mapped.slice(0, 10);
       }
     }
   } catch {
-    // Fall through to WordPress posts endpoint
+    // Fall through to WordPress API
   }
 
-  // 2) Fallback to WordPress /wp/v2/posts with _embed for author & excerpt
+  // 2) WordPress REST API fallback
   try {
     const wpUrl = query
       ? `https://www.energyvoice.com/wp-json/wp/v2/posts?search=${encodeURIComponent(
@@ -124,13 +122,13 @@ export async function GET(request: NextRequest) {
     const res = await fetch(wpUrl, {
       headers: {
         Accept: "application/json",
-        "User-Agent": "EnergyVoiceEditorialHub/1.0",
+        "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
       },
     });
 
     if (res.ok) {
       const data = (await res.json()) as WpPostItem[];
-      const results = (Array.isArray(data) ? data : [])
+      const mapped = (Array.isArray(data) ? data : [])
         .slice(0, 10)
         .map((item, idx) => {
           const rawTitle =
@@ -157,24 +155,39 @@ export async function GET(request: NextRequest) {
           };
         });
 
-      results.sort((a, b) => (b.publishedTs || 0) - (a.publishedTs || 0));
-      return NextResponse.json({ results }, { status: 200 });
+      mapped.sort((a, b) => (b.publishedTs || 0) - (a.publishedTs || 0));
+      return mapped.slice(0, 10);
     }
   } catch {
     // Fall through
   }
 
-        return [];
-    }
-  );
+  return [];
+}
 
-  return NextResponse.json(
-    { results, cached },
-    {
-      status: 200,
-      headers: {
-        "Cache-Control": "public, max-age=180, s-maxage=300, stale-while-revalidate=300",
-      },
-    }
-  );
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const query = (searchParams.get("q") || "").trim();
+    const cacheKey = `ev-search-v2:${query.toLowerCase() || "__latest__"}`;
+
+    const { data: results, cached } = await getCachedOrFetch(
+      cacheKey,
+      5 * 60 * 1000,
+      () => fetchLiveSearchResults(query)
+    );
+
+    return NextResponse.json(
+      { results: Array.isArray(results) ? results : [], cached },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control":
+            "public, max-age=180, s-maxage=300, stale-while-revalidate=300",
+        },
+      }
+    );
+  } catch {
+    return NextResponse.json({ results: [], cached: false }, { status: 200 });
+  }
 }

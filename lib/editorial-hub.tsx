@@ -370,7 +370,7 @@ export function useEditorialSession() {
 
 interface HubNavBarProps {
   user: SessionUser | null;
-  activePage: "radar" | "reports" | "search" | "cost";
+  activePage: "radar" | "reports" | "search";
   watchCount?: number;
 }
 
@@ -428,14 +428,6 @@ export function HubNavBar({
               </a>
               {isAdmin && (
                 <>
-                  <a
-                    href="/cost-and-data"
-                    className={`ev-nav-btn ${
-                      activePage === "cost" ? "ev-nav-btn-active" : ""
-                    }`}
-                  >
-                    Live Cost &amp; Data
-                  </a>
                   <a
                     href="https://evbooking.link/users"
                     className="ev-nav-btn"
@@ -554,15 +546,6 @@ export function HubNavBar({
             </a>
             {isAdmin && (
               <>
-                <a
-                  href="/cost-and-data"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`ev-mobile-nav-btn ${
-                    activePage === "cost" ? "ev-mobile-nav-btn-active" : ""
-                  }`}
-                >
-                  Live Cost &amp; Data
-                </a>
                 <a
                   href="https://evbooking.link/users"
                   onClick={() => setMobileMenuOpen(false)}

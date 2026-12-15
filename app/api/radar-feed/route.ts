@@ -17,10 +17,11 @@ interface LiveRadarFeedItem {
   liveStreamUrl?: string;
 }
 
-interface UkCommitteeEvent {
+interface UkEventRecord {
   id?: number;
   startDate?: string;
   endDate?: string;
+  title?: string;
   committee?: { name?: string };
   location?: string;
 }
@@ -47,7 +48,7 @@ function parseRssItems(
   const out: LiveRadarFeedItem[] = [];
   const matches = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/g)).slice(
     0,
-    25
+    30
   );
 
   for (let i = 0; i < matches.length; i++) {
@@ -57,7 +58,9 @@ function parseRssItems(
       block.match(/<description>([\s\S]*?)<\/description>/)?.[1] || ""
     );
     const link = decodeXml(block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || "");
-    const pubRaw = decodeXml(block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || "");
+    const pubRaw = decodeXml(
+      block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || ""
+    );
 
     if (!title) continue;
     if (!matchesEnergyCriteria(`${title} ${desc}`)) continue;
@@ -88,23 +91,27 @@ function parseRssItems(
 async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
   const items: LiveRadarFeedItem[] = [];
 
-  // 1. UK Parliament Committees API
-  try {
-    const res = await fetch(
-      "https://committees-api.parliament.uk/api/CommitteeEvents?take=25",
-      {
+  // 1) UK Parliament Committees API — /api/Events and /api/CommitteeEvents
+  const ukApiUrls = [
+    "https://committees-api.parliament.uk/api/Events?take=30",
+    "https://committees-api.parliament.uk/api/CommitteeEvents?take=30",
+  ];
+
+  for (const apiUrl of ukApiUrls) {
+    try {
+      const res = await fetch(apiUrl, {
         headers: {
           Accept: "application/json",
-          "User-Agent": "EnergyVoiceEditorialHub/1.0",
+          "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
         },
-      }
-    );
-    if (res.ok) {
-      const json = (await res.json()) as { items?: UkCommitteeEvent[] };
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as { items?: UkEventRecord[] };
       const list = Array.isArray(json.items) ? json.items : [];
       for (const ev of list) {
         const commName = ev.committee?.name || "UK Parliament Committee";
-        const hay = `${commName} ${ev.location || ""}`;
+        const evTitle = ev.title ? `${commName} — ${ev.title}` : `${commName} — Committee Session`;
+        const hay = `${evTitle} ${commName} ${ev.location || ""}`;
         if (!matchesEnergyCriteria(hay)) continue;
         if (!ev.startDate) continue;
 
@@ -114,8 +121,8 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
           : "00:00 GMT";
 
         items.push({
-          id: `uk-comm-${ev.id ?? dateIso}-${items.length}`,
-          title: `${commName} — Committee Session`,
+          id: `uk-ev-${ev.id ?? dateIso}-${items.length}`,
+          title: evTitle,
           source: "UK Parliament",
           region: "UK",
           parliament: "UK_PARL",
@@ -124,17 +131,17 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
           timeLabel: timePart,
           summary: ev.location
             ? `Scheduled at ${ev.location}.`
-            : "UK Parliament committee session.",
+            : "UK Parliament committee event.",
           url: "https://committees.parliament.uk",
           liveStreamUrl: "https://www.parliamentlive.tv/Commons",
         });
       }
+    } catch {
+      // Continue to next source
     }
-  } catch {
-    // Continue to RSS feeds
   }
 
-  // 2. Live RSS feeds for UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd)
+  // 2) Live RSS feeds across UK Parliament, Scottish Parliament, and Senedd Cymru
   const feedConfigs: Array<{
     url: string;
     source: string;
@@ -174,7 +181,7 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
       const r = await fetch(cfg.url, {
         headers: {
           Accept: "application/rss+xml, application/xml, text/xml, */*",
-          "User-Agent": "EnergyVoiceEditorialHub/1.0",
+          "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
         },
       });
       if (r.ok) {
@@ -195,10 +202,13 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
     }
   }
 
-  // Deduplicate by normalized URL
+  // Deduplicate by normalized URL + title
   const seen = new Set<string>();
   return items.filter((item) => {
-    const k = item.url.trim().toLowerCase().replace(/\/+$/, "") + "::" + item.title.toLowerCase();
+    const k =
+      item.url.trim().toLowerCase().replace(/\/+$/, "") +
+      "::" +
+      item.title.toLowerCase();
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -206,19 +216,24 @@ async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
 }
 
 export async function GET() {
-  const { data, cached } = await getCachedOrFetch(
-    "live-radar-feed-v1",
-    10 * 60 * 1000, // 10-minute cache TTL
-    fetchAllLiveRadarItems
-  );
+  try {
+    const { data, cached } = await getCachedOrFetch(
+      "live-radar-feed-v2",
+      10 * 60 * 1000,
+      fetchAllLiveRadarItems
+    );
 
-  return NextResponse.json(
-    { items: data, cached },
-    {
-      status: 200,
-      headers: {
-        "Cache-Control": "public, max-age=300, s-maxage=600, stale-while-revalidate=600",
-      },
-    }
-  );
+    return NextResponse.json(
+      { items: Array.isArray(data) ? data : [], cached },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control":
+            "public, max-age=300, s-maxage=600, stale-while-revalidate=600",
+        },
+      }
+    );
+  } catch {
+    return NextResponse.json({ items: [], cached: false }, { status: 200 });
+  }
 }
