@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { matchesEnergyCriteria } from "@/lib/editorial-hub";
 import {
   getD1Binding,
@@ -54,9 +54,9 @@ function isPolicyPaperItem(title: string, summary: string, link: string): boolea
   );
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const db = getD1Binding();
+    const db = getD1Binding(request);
     const radarToUpsert: Array<{
       id: string;
       title: string;
@@ -86,54 +86,59 @@ export async function GET() {
       docType?: string;
     }> = [];
 
-    // 1) UK Parliament committee events
-    try {
-      const res = await fetch(
-        "https://committees-api.parliament.uk/api/CommitteeEvents?take=30",
-        {
+    // 1) UK Parliament committee events (/api/Events and /api/CommitteeEvents)
+    for (const apiUrl of [
+      "https://committees-api.parliament.uk/api/Events?take=30",
+      "https://committees-api.parliament.uk/api/CommitteeEvents?take=30",
+    ]) {
+      try {
+        const res = await fetch(apiUrl, {
           headers: {
             Accept: "application/json",
             "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
           },
-        }
-      );
-      if (res.ok) {
-        const json = (await res.json()) as { items?: UkEventRecord[] };
-        const list = Array.isArray(json.items) ? json.items : [];
-        for (const ev of list) {
-          const commName = ev.committee?.name || "UK Parliament Committee";
-          const title = ev.title
-            ? `${commName} — ${ev.title}`
-            : `${commName} — Committee Session`;
-          if (!matchesEnergyCriteria(`${title} ${ev.location || ""}`) || !ev.startDate) {
-            continue;
-          }
-          const dateIso = ev.startDate.slice(0, 10);
-          const timeLabel = ev.startDate.includes("T")
-            ? `${ev.startDate.slice(11, 16)} GMT`
-            : "00:00 GMT";
+        });
+        if (res.ok) {
+          const json = (await res.json()) as { items?: UkEventRecord[] };
+          const list = Array.isArray(json.items) ? json.items : [];
+          for (const ev of list) {
+            const commName = ev.committee?.name || "UK Parliament Committee";
+            const title = ev.title
+              ? `${commName} — ${ev.title}`
+              : `${commName} — Committee Session`;
+            if (
+              !matchesEnergyCriteria(`${title} ${ev.location || ""}`) ||
+              !ev.startDate
+            ) {
+              continue;
+            }
+            const dateIso = ev.startDate.slice(0, 10);
+            const timeLabel = ev.startDate.includes("T")
+              ? `${ev.startDate.slice(11, 16)} GMT`
+              : "00:00 GMT";
 
-          radarToUpsert.push({
-            id: `uk-comm-${ev.id ?? dateIso}-${radarToUpsert.length}`,
-            title,
-            source: "UK Parliament",
-            region: "UK",
-            parliament: "UK_PARL",
-            category: "Policy & Regulation",
-            dateIso,
-            timeLabel,
-            summary: ev.location
-              ? `Scheduled at ${ev.location}.`
-              : "UK Parliament committee session.",
-            url: "https://committees.parliament.uk",
-            liveStreamUrl: "https://www.parliamentlive.tv/Commons",
-            committeeOrBody: commName,
-            location: ev.location || "Westminster, London",
-          });
+            radarToUpsert.push({
+              id: `uk-ev-${ev.id ?? dateIso}-${radarToUpsert.length}`,
+              title,
+              source: "UK Parliament",
+              region: "UK",
+              parliament: "UK_PARL",
+              category: "Policy & Regulation",
+              dateIso,
+              timeLabel,
+              summary: ev.location
+                ? `Scheduled at ${ev.location}.`
+                : "UK Parliament committee event.",
+              url: "https://committees.parliament.uk",
+              liveStreamUrl: "https://www.parliamentlive.tv/Commons",
+              committeeOrBody: commName,
+              location: ev.location || "Westminster, London",
+            });
+          }
         }
+      } catch {
+        // Continue
       }
-    } catch {
-      // Continue
     }
 
     // 2) DESNZ policy papers feed

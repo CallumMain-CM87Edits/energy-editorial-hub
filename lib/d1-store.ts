@@ -40,14 +40,36 @@ export interface PolicyReportRow {
   updated_at: string;
 }
 
-export function getD1Binding(): D1DatabaseBinding | null {
+function isValidD1Binding(candidate: unknown): candidate is D1DatabaseBinding {
+  if (!candidate || typeof candidate !== "object") return false;
+  const obj = candidate as { prepare?: unknown; batch?: unknown };
+  return typeof obj.prepare === "function" && typeof obj.batch === "function";
+}
+
+export function getD1Binding(request?: Request): D1DatabaseBinding | null {
   const g = globalThis as unknown as {
-    env?: { DB?: D1DatabaseBinding };
-    __env?: { DB?: D1DatabaseBinding };
+    env?: { DB?: unknown };
+    __env?: { DB?: unknown };
+    process?: { env?: Record<string, unknown> };
   };
-  const db = g.env?.DB || g.__env?.DB;
-  if (db && typeof db.prepare === "function" && typeof db.batch === "function") {
-    return db;
+
+  const reqCtx = request as unknown as {
+    env?: { DB?: unknown };
+    cf?: { env?: { DB?: unknown } };
+  } | undefined;
+
+  const candidates: unknown[] = [
+    reqCtx?.env?.DB,
+    reqCtx?.cf?.env?.DB,
+    g.env?.DB,
+    g.__env?.DB,
+    g.process?.env?.DB,
+  ];
+
+  for (const c of candidates) {
+    if (isValidD1Binding(c)) {
+      return c;
+    }
   }
   return null;
 }
