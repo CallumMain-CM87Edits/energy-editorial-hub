@@ -37,6 +37,18 @@ export interface RadarItem {
   alertNote?: string;
 }
 
+export interface ReportItem {
+  id: string;
+  title: string;
+  source: string;
+  region: "UK" | "Scotland" | "Wales";
+  parliament: "UK_PARL" | "SCOT_PARL" | "WELSH_PARL" | "OTHER";
+  category: string;
+  publishedIso: string; // YYYY-MM-DD
+  summary: string;
+  url: string;
+}
+
 export interface WatchAssignment {
   id: string;
   itemId: string;
@@ -63,18 +75,60 @@ export interface SearchResultItem {
 
 export const WATCHLIST_STORAGE_KEY = "ev-editorial-shared-watchlist-v3";
 
-// Cleared of mock/placeholder entries — only tracks items from UK Parliament, Scottish Parliament, or Welsh Parliament (Senedd)
+// Live radar items from UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd)
 export const INITIAL_RADAR_ITEMS: RadarItem[] = [];
 
-export function resolveReviewSourceUrl(item: RadarItem): string {
+// Live reports feed items (populated from live parliamentary/regulator report feeds)
+export const INITIAL_REPORT_ITEMS: ReportItem[] = [];
+
+export const ENERGY_PARLIAMENT_KEYWORDS = [
+  "energy",
+  "grid",
+  "wind",
+  "offshore",
+  "hydrogen",
+  "carbon",
+  "ccs",
+  "ccus",
+  "net zero",
+  "decarbonisation",
+  "decarbonization",
+  "north sea",
+  "ukcs",
+  "oil",
+  "gas",
+  "nuclear",
+  "interconnector",
+  "heat network",
+  "ofgem",
+  "neso",
+  "nsta",
+  "desnz",
+  "gb energy",
+  "grangemouth",
+  "celtic sea",
+];
+
+export function matchesEnergyCriteria(text: string): boolean {
+  const hay = text.toLowerCase();
+  return ENERGY_PARLIAMENT_KEYWORDS.some((kw) => hay.includes(kw));
+}
+
+export function resolveReviewSourceUrl(item: {
+  liveStreamUrl?: string;
+  url?: string;
+}): string {
   const candidate = (item.liveStreamUrl || item.url || "").trim();
   if (!candidate) return "https://www.energyvoice.com";
   return /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
 }
 
-export function getParliamentBucket(
-  item: RadarItem
-): "UK_PARL" | "SCOT_PARL" | "WELSH_PARL" | "OTHER" {
+export function getParliamentBucket(item: {
+  parliament?: "UK_PARL" | "SCOT_PARL" | "WELSH_PARL" | "OTHER";
+  source: string;
+  title: string;
+  region?: string;
+}): "UK_PARL" | "SCOT_PARL" | "WELSH_PARL" | "OTHER" {
   if (item.parliament) return item.parliament;
   const hay = `${item.source} ${item.title} ${item.region || ""}`.toLowerCase();
   if (hay.includes("senedd") || hay.includes("welsh") || hay.includes("wales")) {

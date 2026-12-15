@@ -6,8 +6,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   HubNavBar,
   INITIAL_RADAR_ITEMS,
+  INITIAL_REPORT_ITEMS,
   ParliamentFilterKey,
   RadarItem,
+  ReportItem,
   WATCHLIST_STORAGE_KEY,
   WatchAssignment,
   addDaysToIsoDate,
@@ -33,6 +35,7 @@ export default function EditorialHubHomePage() {
     null
   );
   const [radarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
+  const [reportItems] = useState<ReportItem[]>(INITIAL_REPORT_ITEMS);
   const [watchList, setWatchList] = useState<WatchAssignment[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<RadarItem | null>(null);
 
@@ -183,6 +186,14 @@ export default function EditorialHubHomePage() {
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [filteredItems, nextMonthRange.endIso]);
+
+  const sortedReports = useMemo(
+    () =>
+      [...reportItems].sort((a, b) =>
+        b.publishedIso.localeCompare(a.publishedIso)
+      ),
+    [reportItems]
+  );
 
   const previousEventsFiltered = useMemo(() => {
     const tokens = pastSearchQuery
@@ -354,6 +365,93 @@ export default function EditorialHubHomePage() {
       </article>
     );
   };
+
+  const renderReportCard = (rep: ReportItem) => (
+    <article key={rep.id} className="ev-radar-card">
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            <span
+              className="ev-action-btn"
+              style={{ padding: "2px 7px", fontSize: "10px" }}
+            >
+              {rep.region}
+            </span>
+            <span className="ev-user-badge">{rep.category}</span>
+          </div>
+
+          <span
+            className="tabular-nums"
+            style={{
+              fontSize: "12px",
+              fontWeight: 600,
+              color: "var(--color-text-subtle)",
+            }}
+          >
+            {formatUkShortDate(rep.publishedIso)}
+          </span>
+        </div>
+
+        <h3
+          style={{
+            fontSize: "15px",
+            fontWeight: 700,
+            margin: 0,
+            lineHeight: 1.35,
+          }}
+        >
+          {rep.title}
+        </h3>
+
+        <div
+          style={{
+            fontSize: "12px",
+            fontWeight: 600,
+            color: "var(--color-text-subtle)",
+          }}
+        >
+          Source: {rep.source}
+        </div>
+
+        <p
+          style={{
+            fontSize: "13px",
+            color: "var(--color-text-subtle)",
+            margin: 0,
+            lineHeight: 1.45,
+          }}
+        >
+          {rep.summary}
+        </p>
+      </div>
+
+      <div
+        style={{
+          paddingTop: "10px",
+          borderTop: "1px solid var(--color-border)",
+          display: "flex",
+          justifyContent: "flex-end",
+        }}
+      >
+        <a
+          href={rep.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ev-source-link-btn"
+        >
+          Read Report
+        </a>
+      </div>
+    </article>
+  );
 
   const renderSectionBlock = (
     title: string,
@@ -712,6 +810,62 @@ export default function EditorialHubHomePage() {
                 )
               )}
             </div>
+          </section>
+
+          {/* Latest Reports Section */}
+          <section
+            id="latest-reports"
+            aria-label="Latest Reports"
+            className="ev-section-panel"
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "8px",
+                marginBottom: "14px",
+              }}
+            >
+              <div>
+                <h2 style={{ fontSize: "18px", fontWeight: 700, margin: 0 }}>
+                  Latest Reports
+                </h2>
+                <p
+                  style={{
+                    fontSize: "13px",
+                    color: "var(--color-text-subtle)",
+                    margin: "3px 0 0",
+                  }}
+                >
+                  Published parliamentary, committee, and regulatory reports
+                  matching energy criteria.
+                </p>
+              </div>
+              <span className="ev-user-badge tabular-nums">
+                {sortedReports.length} Report
+                {sortedReports.length === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            {sortedReports.length === 0 ? (
+              <div
+                style={{
+                  padding: "14px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--color-border)",
+                  fontSize: "13px",
+                  color: "var(--color-text-subtle)",
+                }}
+              >
+                No published energy reports in the live feed yet.
+              </div>
+            ) : (
+              <div className={getGridClassForCount(sortedReports.length, 3)}>
+                {sortedReports.map((rep) => renderReportCard(rep))}
+              </div>
+            )}
           </section>
 
           {/* Search Previous Events Section at Bottom with ScotParl / UK Parl / Wales Filters */}
