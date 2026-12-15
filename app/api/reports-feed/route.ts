@@ -13,6 +13,7 @@ interface LiveReportFeedItem {
   publishedIso: string;
   summary: string;
   url: string;
+  docType?: string;
 }
 
 function decodeXml(raw: string): string {
@@ -26,13 +27,105 @@ function decodeXml(raw: string): string {
     .trim();
 }
 
+function isPolicyPaperItem(title: string, summary: string, link: string): boolean {
+  const hay = `${title} ${summary} ${link}`.toLowerCase();
+  const isDesnzOrPolicy =
+    hay.includes("policy paper") ||
+    hay.includes("policy-paper") ||
+    hay.includes("policy update") ||
+    hay.includes("strategy") ||
+    hay.includes("framework") ||
+    hay.includes("action plan") ||
+    hay.includes("roadmap") ||
+    hay.includes("/government/publications/");
+
+  const excludedNonPolicy =
+    hay.includes("press release") ||
+    hay.includes("news story") ||
+    hay.includes("open consultation") ||
+    hay.includes("closed consultation") ||
+    hay.includes("transparency") ||
+    hay.includes("freedom of information") ||
+    hay.includes("official statistics") ||
+    hay.includes("national statistics");
+
+  if (excludedNonPolicy && !hay.includes("policy paper")) return false;
+  return isDesnzOrPolicy || hay.includes("policy");
+}
+
 async function fetchLiveReports(): Promise<LiveReportFeedItem[]> {
   const reports: LiveReportFeedItem[] = [];
+
+  // 1) DESNZ GOV.UK feed — filtered strictly for Policy papers matching energy criteria
+  try {
+    const desnzRes = await fetch(
+      "https://www.gov.uk/government/organisations/department-for-energy-security-and-net-zero.atom",
+      {
+        headers: {
+          Accept: "application/atom+xml, application/xml, text/xml, */*",
+          "User-Agent": "EnergyVoiceEditorialHub/1.0",
+        },
+      }
+    );
+    if (desnzRes.ok) {
+      const atomXml = await desnzRes.text();
+      const entries = Array.from(
+        atomXml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)
+      ).slice(0, 40);
+
+      for (let i = 0; i < entries.length; i++) {
+        const block = entries[i][1] || "";
+        const title = decodeXml(
+          block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || ""
+        );
+        const summary = decodeXml(
+          block.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] ||
+            block.match(/<content>([\s\S]*?)<\/content>/)?.[1] ||
+            ""
+        );
+        const link = decodeXml(
+          block.match(/<link[^>]*href=["']([^"']+)["']/)?.[1] || ""
+        );
+        const updatedRaw = decodeXml(
+          block.match(/<updated>([\s\S]*?)<\/updated>/)?.[1] ||
+            block.match(/<published>([\s\S]*?)<\/published>/)?.[1] ||
+            ""
+        );
+
+        if (!title) continue;
+        if (!matchesEnergyCriteria(`${title} ${summary}`)) continue;
+        if (!isPolicyPaperItem(title, summary, link)) continue;
+
+        const dt = updatedRaw ? new Date(updatedRaw) : new Date();
+        const validDt = Number.isNaN(dt.getTime()) ? new Date() : dt;
+        const publishedIso = validDt.toISOString().slice(0, 10);
+
+        reports.push({
+          id: `rep-desnz-policy-${i}-${publishedIso}`,
+          title,
+          source: "DESNZ (Policy Paper)",
+          region: "UK",
+          parliament: "UK_PARL",
+          category: "Policy & Regulation",
+          publishedIso,
+          summary: summary || "DESNZ policy paper.",
+          url:
+            link ||
+            "https://www.gov.uk/government/organisations/department-for-energy-security-and-net-zero",
+          docType: "Policy paper",
+        });
+      }
+    }
+  } catch {
+    // Ignore DESNZ feed errors
+  }
+
+  // 2) Parliamentary report/publication feeds (UK Parliament, Scottish Parliament, Senedd)
   const endpoints: Array<{
     url: string;
     source: string;
     region: "UK" | "Scotland" | "Wales";
-    parliament: "UK_PARL" | "SCOT_PARL" | "WELSH_PARL" | "OTHER";
+    parliament: "UK_PARL" | "SCOT_PARL" | "WELSH_PARL";
     prefix: string;
   }> = [
     {
@@ -115,8 +208,8 @@ async function fetchLiveReports(): Promise<LiveReportFeedItem[]> {
 
 export async function GET() {
   const { data, cached } = await getCachedOrFetch(
-    "live-reports-feed-v1",
-    15 * 60 * 1000, // 15-minute cache TTL
+    "live-reports-feed-v2",
+    15 * 60 * 1000,
     fetchLiveReports
   );
 
@@ -125,7 +218,8 @@ export async function GET() {
     {
       status: 200,
       headers: {
-        "Cache-Control": "public, max-age=600, s-maxage=900, stale-while-revalidate=900",
+        "Cache-Control":
+          "public, max-age=600, s-maxage=900, stale-while-revalidate=900",
       },
     }
   );
