@@ -1,150 +1,115 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  MIN_SEARCH_QUERY_LENGTH,
-  parseNaturalLanguageSearch,
-} from "@/lib/query-guards";
-import { SEED_EV_ARTICLES } from "@/lib/seed-data";
-import { EvArticle } from "@/types/editorial";
 
 export const runtime = "edge";
 
-function decodeXmlEntities(raw: string): string {
-  return raw
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;|&#39;|&apos;/g, "'")
+interface WpSearchItem {
+  id?: number;
+  title?: string;
+  url?: string;
+  subtype?: string;
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
     .replace(/&#8217;|&#8216;/g, "'")
     .replace(/&#8220;|&#8221;/g, '"')
-    .replace(/&#8211;|&#8212;/g, "-")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/&#038;|&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
     .trim();
 }
 
-function parseEnergyVoiceRss(xml: string): EvArticle[] {
-  const items: EvArticle[] = [];
-  const itemMatches = xml.match(/<item>([\s\S]*?)<\/item>/gi) || [];
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url);
+  const query = (searchParams.get("q") || "").trim();
 
-  for (let i = 0; i < Math.min(itemMatches.length, 25); i++) {
-    const block = itemMatches[i];
-    const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/i);
-    const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/i);
-    const pubDateMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
-    const creatorMatch = block.match(/<dc:creator>([\s\S]*?)<\/dc:creator>/i);
-    const categoryMatch = block.match(/<category>([\s\S]*?)<\/category>/i);
-    const descMatch = block.match(/<description>([\s\S]*?)<\/description>/i);
-
-    const title = titleMatch ? decodeXmlEntities(titleMatch[1]) : "";
-    const url = linkMatch ? decodeXmlEntities(linkMatch[1]) : "";
-    if (!title || !url || !url.startsWith("https://www.energyvoice.com/")) {
-      continue;
-    }
-
-    let publishedAt = "Recent";
-    if (pubDateMatch) {
-      const parsedDate = new Date(decodeXmlEntities(pubDateMatch[1]));
-      if (!Number.isNaN(parsedDate.getTime())) {
-        publishedAt = parsedDate.toISOString().slice(0, 10);
-      }
-    }
-
-    const section = categoryMatch
-      ? decodeXmlEntities(categoryMatch[1])
-      : "Energy Voice";
-    const author = creatorMatch
-      ? decodeXmlEntities(creatorMatch[1])
-      : "Energy Voice Desk";
-    const excerpt = descMatch
-      ? decodeXmlEntities(descMatch[1]).slice(0, 260)
-      : "Published on EnergyVoice.com";
-
-    items.push({
-      id: `live-ev-${i}-${url.slice(-24)}`,
-      url,
-      title,
-      section,
-      author,
-      publishedAt,
-      excerpt,
-      entities: [],
-    });
+  if (!query) {
+    return NextResponse.json({ results: [] }, { status: 200 });
   }
 
-  return items;
-}
-
-export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const rawQ = (searchParams.get("q") || "").trim();
-  const sectionFilter = (searchParams.get("section") || "ALL").trim();
-
-  const parsed = parseNaturalLanguageSearch(rawQ);
-  const searchTerms =
-    parsed.terms.length > 0
-      ? parsed.terms.join(" ")
-      : parsed.cleanedQuery;
-
-  const feedUrl =
-    searchTerms.length >= MIN_SEARCH_QUERY_LENGTH
-      ? `https://www.energyvoice.com/?s=${encodeURIComponent(searchTerms)}&feed=rss2`
-      : "https://www.energyvoice.com/feed/";
-
-  let liveArticles: EvArticle[] = [];
-  let sourceMode: "live_rss" | "seed_fallback" = "live_rss";
-
   try {
-    const res = await fetch(feedUrl, {
+    const wpUrl = `https://www.energyvoice.com/wp-json/wp/v2/search?search=${encodeURIComponent(
+      query
+    )}&per_page=12`;
+
+    const res = await fetch(wpUrl, {
       headers: {
-        "User-Agent": "EnergyEditorialHub/1.0 (+https://editorial.evbooking.link)",
-        Accept: "application/rss+xml, application/xml, text/xml;q=0.9",
+        Accept: "application/json",
+        "User-Agent": "EnergyVoiceEditorialHub/1.0",
       },
-      next: { revalidate: 300 },
     });
 
     if (res.ok) {
-      const xml = await res.text();
-      liveArticles = parseEnergyVoiceRss(xml);
+      const data = (await res.json()) as WpSearchItem[];
+      const results = (Array.isArray(data) ? data : []).map((item, idx) => ({
+        id: String(item.id ?? idx),
+        title: decodeHtmlEntities(item.title || "Untitled Energy Voice Article"),
+        url: item.url || "https://www.energyvoice.com",
+        excerpt: item.subtype
+          ? `EnergyVoice.com · ${item.subtype.toUpperCase()}`
+          : "EnergyVoice.com Coverage",
+        publishedAt: "",
+      }));
+
+      if (results.length > 0) {
+        return NextResponse.json({ results }, { status: 200 });
+      }
     }
   } catch {
-    // Fallback to seed index if upstream feed times out
+    // Fall through to RSS search fallback
   }
 
-  if (liveArticles.length === 0 && searchTerms.length < MIN_SEARCH_QUERY_LENGTH) {
-    sourceMode = "seed_fallback";
-    liveArticles = SEED_EV_ARTICLES;
-  } else if (liveArticles.length === 0) {
-    const localMatches = SEED_EV_ARTICLES.filter((a) => {
-      const hay = `${a.title} ${a.excerpt} ${a.entities.join(" ")}`.toLowerCase();
-      return parsed.terms.every((t) => hay.includes(t.toLowerCase()));
+  try {
+    const rssUrl = `https://www.energyvoice.com/feed/?s=${encodeURIComponent(
+      query
+    )}`;
+    const rssRes = await fetch(rssUrl, {
+      headers: { "User-Agent": "EnergyVoiceEditorialHub/1.0" },
     });
-    if (localMatches.length > 0) {
-      sourceMode = "seed_fallback";
-      liveArticles = localMatches;
+    if (rssRes.ok) {
+      const xml = await rssRes.text();
+      const itemMatches = Array.from(
+        xml.matchAll(/<item>([\s\S]*?)<\/item>/g)
+      ).slice(0, 12);
+      const results = itemMatches.map((match, idx) => {
+        const block = match[1] || "";
+        const rawTitle =
+          block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>/)?.[1] ||
+          block.match(/<title>([\s\S]*?)<\/title>/)?.[1] ||
+          "Energy Voice Article";
+        const link =
+          block.match(/<link>([\s\S]*?)<\/link>/)?.[1]?.trim() ||
+          "https://www.energyvoice.com";
+        const pubDate =
+          block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]?.trim() || "";
+        return {
+          id: `rss-${idx}`,
+          title: decodeHtmlEntities(rawTitle),
+          url: link,
+          excerpt: "EnergyVoice.com Feed Coverage",
+          publishedAt: pubDate,
+        };
+      });
+      if (results.length > 0) {
+        return NextResponse.json({ results }, { status: 200 });
+      }
     }
+  } catch {
+    // Fall through to direct site link
   }
-
-  const filtered =
-    sectionFilter && sectionFilter !== "ALL"
-      ? liveArticles.filter((a) =>
-          a.section.toLowerCase().includes(sectionFilter.toLowerCase())
-        )
-      : liveArticles;
 
   return NextResponse.json(
     {
-      articles: filtered,
-      interpretedTerms: parsed.terms,
-      isNaturalLanguage: parsed.isNaturalLanguage,
-      sourceMode,
+      results: [
+        {
+          id: "ev-direct",
+          title: `Open "${query}" search results on EnergyVoice.com`,
+          url: `https://www.energyvoice.com/?s=${encodeURIComponent(query)}`,
+          excerpt: "View full EnergyVoice.com search results in a new tab.",
+          publishedAt: "",
+        },
+      ],
     },
-    {
-      status: 200,
-      headers: {
-        "Cache-Control": "public, s-maxage=180, stale-while-revalidate=300",
-      },
-    }
+    { status: 200 }
   );
 }
