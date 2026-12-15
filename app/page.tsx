@@ -607,9 +607,7 @@ export default function EditorialHubPage() {
               Sign in with your Energy Voice account on{" "}
               <a href="https://evbooking.link/login" className="font-semibold text-[#f04c23] underline">
                 EVBooking.link
-              </a>{" "}
-              and your session will carry across automatically to{" "}
-              <code>editorial.evbooking.link</code>.
+              </a>
             </p>
             {!authConfigured && (
               <p className="mx-auto max-w-xl rounded-md bg-[#fff8c5] border border-[#d4a72c] px-3 py-2 text-xs text-[#4d3800]">
