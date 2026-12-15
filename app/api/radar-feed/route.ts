@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCachedOrFetch, matchesEnergyCriteria } from "@/lib/editorial-hub";
 
 export const runtime = "edge";
 
@@ -24,13 +25,73 @@ interface UkCommitteeEvent {
   location?: string;
 }
 
-export async function GET() {
+function decodeXml(raw: string): string {
+  return raw
+    .replace(/<!\[CDATA\[|\]\]>/g, "")
+    .replace(/&#8217;|&#8216;/g, "'")
+    .replace(/&#8220;|&#8221;/g, '"')
+    .replace(/&#038;|&amp;/g, "&")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseRssItems(
+  xml: string,
+  sourceLabel: string,
+  region: "UK" | "Scotland" | "Wales",
+  parliament: "UK_PARL" | "SCOT_PARL" | "WELSH_PARL",
+  liveStreamUrl: string,
+  prefix: string
+): LiveRadarFeedItem[] {
+  const out: LiveRadarFeedItem[] = [];
+  const matches = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/g)).slice(
+    0,
+    25
+  );
+
+  for (let i = 0; i < matches.length; i++) {
+    const block = matches[i][1] || "";
+    const title = decodeXml(block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || "");
+    const desc = decodeXml(
+      block.match(/<description>([\s\S]*?)<\/description>/)?.[1] || ""
+    );
+    const link = decodeXml(block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || "");
+    const pubRaw = decodeXml(block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || "");
+
+    if (!title) continue;
+    if (!matchesEnergyCriteria(`${title} ${desc}`)) continue;
+
+    const parsedDate = pubRaw ? new Date(pubRaw) : new Date();
+    const validDate = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+    const dateIso = validDate.toISOString().slice(0, 10);
+    const timeLabel = `${validDate.toISOString().slice(11, 16)} GMT`;
+
+    out.push({
+      id: `${prefix}-${i}-${dateIso}`,
+      title,
+      source: sourceLabel,
+      region,
+      parliament,
+      category: "Policy & Regulation",
+      dateIso,
+      timeLabel,
+      summary: desc || `${sourceLabel} live item.`,
+      url: link || liveStreamUrl,
+      liveStreamUrl,
+    });
+  }
+
+  return out;
+}
+
+async function fetchAllLiveRadarItems(): Promise<LiveRadarFeedItem[]> {
   const items: LiveRadarFeedItem[] = [];
 
-  // Fetch upcoming/recent UK Parliament committee events from official Committees API
+  // 1. UK Parliament Committees API
   try {
     const res = await fetch(
-      "https://committees-api.parliament.uk/api/CommitteeEvents?take=15",
+      "https://committees-api.parliament.uk/api/CommitteeEvents?take=25",
       {
         headers: {
           Accept: "application/json",
@@ -38,23 +99,14 @@ export async function GET() {
         },
       }
     );
-
     if (res.ok) {
       const json = (await res.json()) as { items?: UkCommitteeEvent[] };
       const list = Array.isArray(json.items) ? json.items : [];
       for (const ev of list) {
         const commName = ev.committee?.name || "UK Parliament Committee";
-        const hay = `${commName} ${ev.location || ""}`.toLowerCase();
-        const isEnergyRelated =
-          hay.includes("energy") ||
-          hay.includes("net zero") ||
-          hay.includes("scottish") ||
-          hay.includes("welsh") ||
-          hay.includes("climate") ||
-          hay.includes("environment") ||
-          hay.includes("science");
-
-        if (!isEnergyRelated || !ev.startDate) continue;
+        const hay = `${commName} ${ev.location || ""}`;
+        if (!matchesEnergyCriteria(hay)) continue;
+        if (!ev.startDate) continue;
 
         const dateIso = ev.startDate.slice(0, 10);
         const timePart = ev.startDate.includes("T")
@@ -79,8 +131,94 @@ export async function GET() {
       }
     }
   } catch {
-    // Ignore transient upstream feed issues
+    // Continue to RSS feeds
   }
 
-  return NextResponse.json({ items }, { status: 200 });
+  // 2. Live RSS feeds for UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd)
+  const feedConfigs: Array<{
+    url: string;
+    source: string;
+    region: "UK" | "Scotland" | "Wales";
+    parliament: "UK_PARL" | "SCOT_PARL" | "WELSH_PARL";
+    stream: string;
+    prefix: string;
+  }> = [
+    {
+      url: "https://committees.parliament.uk/rss/",
+      source: "UK Parliament",
+      region: "UK",
+      parliament: "UK_PARL",
+      stream: "https://www.parliamentlive.tv/Commons",
+      prefix: "uk-rss",
+    },
+    {
+      url: "https://www.parliament.scot/rss/committees",
+      source: "Scottish Parliament",
+      region: "Scotland",
+      parliament: "SCOT_PARL",
+      stream: "https://www.scottishparliament.tv/",
+      prefix: "scot-rss",
+    },
+    {
+      url: "https://senedd.wales/rss/business/",
+      source: "Senedd Cymru / Welsh Parliament",
+      region: "Wales",
+      parliament: "WELSH_PARL",
+      stream: "https://senedd.wales/senedd-now/",
+      prefix: "senedd-rss",
+    },
+  ];
+
+  for (const cfg of feedConfigs) {
+    try {
+      const r = await fetch(cfg.url, {
+        headers: {
+          Accept: "application/rss+xml, application/xml, text/xml, */*",
+          "User-Agent": "EnergyVoiceEditorialHub/1.0",
+        },
+      });
+      if (r.ok) {
+        const xml = await r.text();
+        items.push(
+          ...parseRssItems(
+            xml,
+            cfg.source,
+            cfg.region,
+            cfg.parliament,
+            cfg.stream,
+            cfg.prefix
+          )
+        );
+      }
+    } catch {
+      // Ignore individual feed failures
+    }
+  }
+
+  // Deduplicate by normalized URL
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const k = item.url.trim().toLowerCase().replace(/\/+$/, "") + "::" + item.title.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+export async function GET() {
+  const { data, cached } = await getCachedOrFetch(
+    "live-radar-feed-v1",
+    10 * 60 * 1000, // 10-minute cache TTL
+    fetchAllLiveRadarItems
+  );
+
+  return NextResponse.json(
+    { items: data, cached },
+    {
+      status: 200,
+      headers: {
+        "Cache-Control": "public, max-age=300, s-maxage=600, stale-while-revalidate=600",
+      },
+    }
+  );
 }

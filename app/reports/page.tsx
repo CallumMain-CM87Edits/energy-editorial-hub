@@ -2,10 +2,9 @@
 
 export const runtime = "edge";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   HubNavBar,
-  INITIAL_REPORT_ITEMS,
   ParliamentFilterKey,
   ReportItem,
   formatUkShortDate,
@@ -14,13 +13,70 @@ import {
 } from "@/lib/editorial-hub";
 
 const PAGE_SIZE = 10;
+const CLIENT_REPORTS_CACHE_KEY = "ev-live-reports-cache-v1";
+const CLIENT_REPORTS_TTL_MS = 10 * 60 * 1000;
 
 export default function LatestReportsPage() {
   const { user, authChecked } = useEditorialSession();
+  const [reports, setReports] = useState<ReportItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [query, setQuery] = useState("");
   const [parliamentFilter, setParliamentFilter] =
     useState<ParliamentFilterKey>("ALL");
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    try {
+      const cachedRaw = sessionStorage.getItem(CLIENT_REPORTS_CACHE_KEY);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as {
+          ts?: number;
+          items?: ReportItem[];
+        };
+        if (
+          parsed.ts &&
+          Date.now() - parsed.ts < CLIENT_REPORTS_TTL_MS &&
+          Array.isArray(parsed.items)
+        ) {
+          setReports(parsed.items);
+          setLoading(false);
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    setLoading(true);
+    fetch("/api/reports-feed", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { reports?: ReportItem[] } | null) => {
+        if (cancelled) return;
+        const list = Array.isArray(data?.reports) ? data.reports : [];
+        setReports(list);
+        try {
+          sessionStorage.setItem(
+            CLIENT_REPORTS_CACHE_KEY,
+            JSON.stringify({ ts: Date.now(), items: list })
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setReports([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const filteredReports = useMemo(() => {
     const tokens = query
@@ -29,7 +85,7 @@ export default function LatestReportsPage() {
       .split(/\s+/)
       .filter(Boolean);
 
-    return [...INITIAL_REPORT_ITEMS]
+    return [...reports]
       .filter((rep) => {
         if (parliamentFilter !== "ALL") {
           return getParliamentBucket(rep) === parliamentFilter;
@@ -43,7 +99,7 @@ export default function LatestReportsPage() {
         return tokens.every((tok) => hay.includes(tok));
       })
       .sort((a, b) => b.publishedIso.localeCompare(a.publishedIso));
-  }, [query, parliamentFilter]);
+  }, [reports, query, parliamentFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredReports.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -69,9 +125,26 @@ export default function LatestReportsPage() {
         backgroundColor: "var(--color-bg-card)",
       }}
     >
-      <div style={{ maxWidth: "820px", display: "flex", flexDirection: "column", gap: "6px" }}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-          <span className="ev-action-btn" style={{ padding: "2px 7px", fontSize: "10px" }}>
+      <div
+        style={{
+          maxWidth: "820px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "6px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "6px",
+            alignItems: "center",
+          }}
+        >
+          <span
+            className="ev-action-btn"
+            style={{ padding: "2px 7px", fontSize: "10px" }}
+          >
             {rep.region}
           </span>
           <span className="ev-user-badge">{rep.category}</span>
@@ -87,7 +160,9 @@ export default function LatestReportsPage() {
           </span>
         </div>
 
-        <h2 style={{ fontSize: "15px", fontWeight: 700, margin: 0, lineHeight: 1.35 }}>
+        <h2
+          style={{ fontSize: "15px", fontWeight: 700, margin: 0, lineHeight: 1.35 }}
+        >
           {rep.title}
         </h2>
 
@@ -172,8 +247,11 @@ export default function LatestReportsPage() {
                     margin: "3px 0 0",
                   }}
                 >
-                  {filteredReports.length} report{filteredReports.length === 1 ? "" : "s"} ·
-                  Showing {PAGE_SIZE} per page
+                  {loading
+                    ? "Loading live reports..."
+                    : `${filteredReports.length} live report${
+                        filteredReports.length === 1 ? "" : "s"
+                      } · Showing ${PAGE_SIZE} per page`}
                 </p>
               </div>
 
@@ -212,7 +290,7 @@ export default function LatestReportsPage() {
                   setQuery(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Filter reports by keyword, committee, or topic..."
+                placeholder="Filter live reports by keyword, committee, or topic..."
                 aria-label="Filter reports"
                 style={{
                   width: "100%",
@@ -225,7 +303,7 @@ export default function LatestReportsPage() {
               />
             </div>
 
-            {paginatedReports.length === 0 ? (
+            {loading ? (
               <div
                 style={{
                   padding: "14px",
@@ -235,7 +313,19 @@ export default function LatestReportsPage() {
                   color: "var(--color-text-subtle)",
                 }}
               >
-                No published reports match the current filter.
+                Fetching live reports...
+              </div>
+            ) : paginatedReports.length === 0 ? (
+              <div
+                style={{
+                  padding: "14px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--color-border)",
+                  fontSize: "13px",
+                  color: "var(--color-text-subtle)",
+                }}
+              >
+                No live reports currently available for this filter.
               </div>
             ) : (
               <ul

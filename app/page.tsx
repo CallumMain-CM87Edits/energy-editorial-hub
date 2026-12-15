@@ -37,26 +37,38 @@ export default function EditorialHubHomePage() {
 
   useEffect(() => {
     let cancelled = false;
+    const cacheKey = "ev-live-radar-cache-v1";
+    const ttlMs = 10 * 60 * 1000;
+
+    try {
+      const raw = sessionStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { ts?: number; items?: RadarItem[] };
+        if (parsed.ts && Date.now() - parsed.ts < ttlMs && Array.isArray(parsed.items)) {
+          setRadarItems(parsed.items);
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
     fetch("/api/radar-feed", { credentials: "include" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { items?: RadarItem[] } | null) => {
-        if (cancelled || !Array.isArray(data?.items) || data.items.length === 0) {
-          return;
+        if (cancelled || !Array.isArray(data?.items)) return;
+        setRadarItems(data.items);
+        try {
+          sessionStorage.setItem(
+            cacheKey,
+            JSON.stringify({ ts: Date.now(), items: data.items })
+          );
+        } catch {
+          // Ignore storage errors
         }
-        setRadarItems((prev) => {
-          const seen = new Set(prev.map((p) => p.id));
-          const merged = [...prev];
-          for (const liveItem of data.items || []) {
-            if (liveItem.id && !seen.has(liveItem.id)) {
-              seen.add(liveItem.id);
-              merged.push(liveItem);
-            }
-          }
-          return merged;
-        });
       })
       .catch(() => {
-        // Keep baseline items if feed fetch fails
+        // Keep current list on transient fetch failure
       });
     return () => {
       cancelled = true;

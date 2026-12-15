@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCachedOrFetch } from "@/lib/editorial-hub";
 
 export const runtime = "edge";
 
@@ -37,6 +38,12 @@ function stripHtml(html: string): string {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get("q") || "").trim();
+  const cacheKey = `ev-search:${query.toLowerCase() || "__latest__"}`;
+
+  const { data: results, cached } = await getCachedOrFetch(
+    cacheKey,
+    5 * 60 * 1000,
+    async () => {
 
   // 1) RSS search/latest feed includes author (<dc:creator>), excerpt (<description>), and pubDate
   try {
@@ -157,5 +164,17 @@ export async function GET(request: NextRequest) {
     // Fall through
   }
 
-  return NextResponse.json({ results: [] }, { status: 200 });
+        return [];
+    }
+  );
+
+  return NextResponse.json(
+    { results, cached },
+    {
+      status: 200,
+      headers: {
+        "Cache-Control": "public, max-age=180, s-maxage=300, stale-while-revalidate=300",
+      },
+    }
+  );
 }
