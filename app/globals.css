@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+:root {
+  --ev-orange: #f04c23;
+  --ev-orange-hover: #d63e18;
+  --ev-canvas: #f6f5f2;
+  --ev-ink: #18181b;
+  --ev-muted: #52525b;
+  --ev-border: #e5e2dc;
+}
+
+body {
+  font-family: "Figtree", -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--ev-canvas);
+  color: var(--ev-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display-ev {
+  font-family: "Barlow Condensed", "Figtree", sans-serif;
+}
