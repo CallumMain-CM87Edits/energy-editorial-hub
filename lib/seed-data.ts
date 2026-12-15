@@ -189,6 +189,31 @@ export const SEED_RADAR_ITEMS: RadarItem[] = [
     ],
   },
   {
+    id: "uk-next-week-2026-12-22-north-sea-fiscal",
+    source: "UK_PARLIAMENT",
+    chamberOrBody: "House of Commons — Treasury & DESNZ Questions",
+    itemType: "Oral Question",
+    title: "North Sea fiscal regime, Energy Profits Levy & decommissioning relief",
+    detailSummary:
+      "Oral questions examining UKCS investment certainty, Energy Profits Levy consultation timelines, and late-life asset decommissioning.",
+    beat: "Oil, Gas & Decom",
+    scheduledDate: "2026-12-22",
+    timeWindow: "11:30 GMT",
+    isPastEvent: false,
+    sourceUrl: "https://www.parliament.uk/",
+    transcriptOrBriefUrl: "https://hansard.parliament.uk/",
+    transcriptLabel: "Order Paper / Hansard",
+    entities: ["North Sea", "EPL", "Decommissioning", "NSTA"],
+    pastCoverage: [
+      {
+        title: "NSTA licensing and North Sea decommissioning remain focal points for operators",
+        url: SEED_EV_ARTICLES[5].url,
+        publishedAt: SEED_EV_ARTICLES[5].publishedAt,
+        section: SEED_EV_ARTICLES[5].section,
+      },
+    ],
+  },
+  {
     id: "uk-inq-fair-efficient-system",
     source: "UK_PARLIAMENT",
     chamberOrBody: "Energy Security and Net Zero Committee",

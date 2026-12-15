@@ -1,5 +1,12 @@
 export type SharedAuthGroup = "EDITORIAL" | "EVENTS" | "ADMIN" | "AV_STAFF";
 
+export interface EditorialSessionUser {
+  id: string;
+  email: string;
+  name: string;
+  role: SharedAuthGroup;
+}
+
 export type EditorialBeat =
   | "Oil, Gas & Decom"
   | "Offshore Wind & Renewables"
@@ -52,9 +59,13 @@ export interface EvArticle {
   entities: string[];
 }
 
-export interface JobBookingDraft {
-  brand: "Energy Voice" | "E-FWD" | "Bunkered" | "Scots Mag";
-  bookingType: "Event Coverage" | "Interview" | "Record and Edit" | "Podcast Recording";
-  date: string;
-  details: string;
+export interface WatchLogEntry {
+  id: string;
+  itemId: string;
+  itemTitle: string;
+  scheduledDate: string | null;
+  chamberOrBody: string;
+  staffName: string;
+  staffEmail: string;
+  watchedAt: string;
 }

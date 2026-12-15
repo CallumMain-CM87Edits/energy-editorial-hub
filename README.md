@@ -6,4 +6,6 @@ Standalone Cloudflare Pages application for Energy Voice editorial teams, deploy
 - **Build command:** `npx --legacy-peer-deps @cloudflare/next-on-pages@1`
 - **Build output directory:** `.vercel/output/static`
 - **Root directory:** `/`
-- **Environment variables:** `NODE_VERSION = 20` (and shared `AUTH_SECRET` when linking `.evbooking.link` session cookies)
+- **Environment variables / secrets:**
+  - `NODE_VERSION` = `20`
+  - `AUTH_SECRET` = *(same secret as `evbooking.link` so `.evbooking.link` session cookies verify automatically)*

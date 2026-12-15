@@ -4,8 +4,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   canAccessEditorialHub,
   canAccessLiveCostData,
-  canBookEditorialJob,
-  SHARED_AUTH_GROUPS,
 } from "@/lib/access-control";
 import {
   MIN_SEARCH_QUERY_LENGTH,
@@ -14,18 +12,48 @@ import {
 import { SEED_EV_ARTICLES, SEED_RADAR_ITEMS } from "@/lib/seed-data";
 import {
   EditorialBeat,
-  JobBookingDraft,
+  EditorialSessionUser,
+  EvArticle,
   RadarItem,
-  SharedAuthGroup,
+  WatchLogEntry,
 } from "@/types/editorial";
 
 export const runtime = "edge";
 
 type ActiveTab = "radar" | "search" | "costs";
 type RadarMode = "feed" | "calendar" | "past";
+type HorizonBucketKey = "today" | "tomorrow" | "restOfWeek" | "nextWeek";
+
+const ITEMS_PER_PAGE = 10;
+
+function getUkIsoDateOffset(daysOffset = 0): string {
+  const target = new Date(Date.now() + daysOffset * 24 * 60 * 60 * 1000);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(target);
+  const y = parts.find((p) => p.type === "year")?.value || "2026";
+  const m = parts.find((p) => p.type === "month")?.value || "12";
+  const d = parts.find((p) => p.type === "day")?.value || "15";
+  return `${y}-${m}-${d}`;
+}
+
+function getEndOfCurrentWeekIso(todayIso: string): string {
+  const [y, m, d] = todayIso.split("-").map(Number);
+  const utcDate = new Date(Date.UTC(y, m - 1, d));
+  const dayOfWeek = utcDate.getUTCDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+  const daysUntilSunday = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
+  utcDate.setUTCDate(utcDate.getUTCDate() + daysUntilSunday);
+  return utcDate.toISOString().slice(0, 10);
+}
 
 export default function EditorialHubPage() {
-  const [authGroup, setAuthGroup] = useState<SharedAuthGroup>("EDITORIAL");
+  const [authLoading, setAuthLoading] = useState(true);
+  const [sessionUser, setSessionUser] = useState<EditorialSessionUser | null>(null);
+  const [authConfigured, setAuthConfigured] = useState(true);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>("radar");
   const [radarMode, setRadarMode] = useState<RadarMode>("feed");
 
@@ -33,42 +61,111 @@ export default function EditorialHubPage() {
   const [debouncedRadarQuery, setDebouncedRadarQuery] = useState("");
   const [parliamentFilter, setParliamentFilter] = useState<string>("ALL");
   const [beatFilter, setBeatFilter] = useState<string>("ALL");
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>("2026-12-16");
-  const [watchedIds, setWatchedIds] = useState<string[]>(["uk-2026-12-16-gb-energy"]);
-  const [alertLog, setAlertLog] = useState<string[]>([
-    "Watch enabled: Work of GB Energy — Oral Evidence Session (2026-12-16 09:15 GMT)",
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(() =>
+    getUkIsoDateOffset(1)
+  );
+  const [sectionPages, setSectionPages] = useState<Record<HorizonBucketKey, number>>({
+    today: 1,
+    tomorrow: 1,
+    restOfWeek: 1,
+    nextWeek: 1,
+  });
+
+  const [watchLog, setWatchLog] = useState<WatchLogEntry[]>([
+    {
+      id: "watch-seed-1",
+      itemId: "uk-2026-12-16-gb-energy",
+      itemTitle: "Work of GB Energy — Oral Evidence Session",
+      scheduledDate: "2026-12-16",
+      chamberOrBody: "Energy Security and Net Zero Committee",
+      staffName: "Callum Main",
+      staffEmail: "callum.main@dctmedia.co.uk",
+      watchedAt: "Today 09:05",
+    },
   ]);
 
+  // Live EnergyVoice.com search state
   const [evQuery, setEvQuery] = useState("");
   const [debouncedEvQuery, setDebouncedEvQuery] = useState("");
   const [evSection, setEvSection] = useState<string>("ALL");
+  const [evResults, setEvResults] = useState<EvArticle[]>(SEED_EV_ARTICLES);
+  const [evLoading, setEvLoading] = useState<boolean>(false);
+  const [evSourceMode, setEvSourceMode] = useState<string>("live_rss");
 
+  // Cost guardrails (ADMIN / AV_STAFF only)
   const [indexedArticlesCount, setIndexedArticlesCount] = useState<number>(12500);
   const [cronRunsPerDay, setCronRunsPerDay] = useState<number>(8);
   const [unchangedSkipRate, setUnchangedSkipRate] = useState<number>(92);
 
-  const [jobModalOpen, setJobModalOpen] = useState(false);
-  const [queuedJobs, setQueuedJobs] = useState<
-    Array<{ reference: string; brand: string; bookingType: string; date: string; details: string }>
-  >([]);
-  const [jobDraft, setJobDraft] = useState<JobBookingDraft>({
-    brand: "Energy Voice",
-    bookingType: "Event Coverage",
-    date: "2026-12-16",
-    details: "",
-  });
-
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Load shared .evbooking.link session cookie on mount
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedRadarQuery(radarQuery), 250);
+    let active = true;
+    fetch("/api/auth/session")
+      .then((res) => res.json())
+      .then((data: { authenticated?: boolean; authConfigured?: boolean; user?: EditorialSessionUser | null }) => {
+        if (!active) return;
+        setAuthConfigured(data.authConfigured !== false);
+        setSessionUser(data.user || null);
+        setAuthLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedRadarQuery(radarQuery);
+      setSectionPages({ today: 1, tomorrow: 1, restOfWeek: 1, nextWeek: 1 });
+    }, 250);
     return () => clearTimeout(t);
   }, [radarQuery]);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedEvQuery(evQuery), 250);
+    const t = setTimeout(() => setDebouncedEvQuery(evQuery), 300);
     return () => clearTimeout(t);
   }, [evQuery]);
+
+  // Query live EnergyVoice.com RSS/search endpoint whenever query or section changes
+  useEffect(() => {
+    let cancelled = false;
+    const trimmed = debouncedEvQuery.trim();
+    if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_QUERY_LENGTH) {
+      return;
+    }
+
+    setEvLoading(true);
+    const params = new URLSearchParams();
+    if (trimmed.length >= MIN_SEARCH_QUERY_LENGTH) {
+      params.set("q", trimmed);
+    }
+    if (evSection !== "ALL") {
+      params.set("section", evSection);
+    }
+
+    fetch(`/api/search?${params.toString()}`)
+      .then((res) => res.json())
+      .then((data: { articles?: EvArticle[]; sourceMode?: string }) => {
+        if (cancelled) return;
+        setEvResults(Array.isArray(data.articles) ? data.articles : []);
+        setEvSourceMode(data.sourceMode || "live_rss");
+        setEvLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setEvLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedEvQuery, evSection]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -76,9 +173,9 @@ export default function EditorialHubPage() {
     return () => clearTimeout(t);
   }, [toastMessage]);
 
-  const hasHubAccess = canAccessEditorialHub(authGroup);
-  const hasCostAccess = canAccessLiveCostData(authGroup);
-  const canBookJob = canBookEditorialJob(authGroup);
+  const currentRole = sessionUser?.role || null;
+  const hasHubAccess = currentRole ? canAccessEditorialHub(currentRole) : false;
+  const hasCostAccess = currentRole ? canAccessLiveCostData(currentRole) : false;
 
   const radarParsed = useMemo(
     () => parseNaturalLanguageSearch(debouncedRadarQuery),
@@ -135,55 +232,64 @@ export default function EditorialHubPage() {
     });
   }, [radarMode, parliamentFilter, beatFilter, radarParsed]);
 
-  const filteredEvArticles = useMemo(() => {
-    return SEED_EV_ARTICLES.filter((article) => {
-      const activeSection =
-        evSection !== "ALL" ? evSection : evParsed.detectedSection;
-      if (activeSection && article.section !== activeSection) return false;
+  const todayIso = getUkIsoDateOffset(0);
+  const tomorrowIso = getUkIsoDateOffset(1);
+  const endOfThisWeekIso = getEndOfCurrentWeekIso(todayIso);
 
-      if (evParsed.cleanedQuery.length >= MIN_SEARCH_QUERY_LENGTH) {
-        const haystack = [
-          article.title,
-          article.excerpt,
-          article.section,
-          article.author,
-          ...article.entities,
-        ]
-          .join(" ")
-          .toLowerCase();
+  const horizonBuckets = useMemo(() => {
+    const today: RadarItem[] = [];
+    const tomorrow: RadarItem[] = [];
+    const restOfWeek: RadarItem[] = [];
+    const nextWeek: RadarItem[] = [];
 
-        const termsToMatch =
-          evParsed.terms.length > 0
-            ? evParsed.terms
-            : [evParsed.cleanedQuery.toLowerCase()];
-
-        const matchesAll = termsToMatch.every((term) => {
-          const cleanTerm = term.toLowerCase();
-          if (/^[a-z0-9]{2,4}$/i.test(cleanTerm)) {
-            const escaped = cleanTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            return new RegExp(`\\b${escaped}\\b`, "i").test(haystack);
-          }
-          return haystack.includes(cleanTerm);
-        });
-
-        if (!matchesAll) return false;
+    for (const item of filteredRadarItems) {
+      const d = item.scheduledDate;
+      if (!d) {
+        nextWeek.push(item);
+      } else if (d <= todayIso) {
+        today.push(item);
+      } else if (d === tomorrowIso) {
+        tomorrow.push(item);
+      } else if (d <= endOfThisWeekIso) {
+        restOfWeek.push(item);
+      } else {
+        nextWeek.push(item);
       }
+    }
 
-      return true;
-    });
-  }, [evSection, evParsed]);
+    return { today, tomorrow, restOfWeek, nextWeek };
+  }, [filteredRadarItems, todayIso, tomorrowIso, endOfThisWeekIso]);
 
   const toggleWatchItem = async (item: RadarItem) => {
-    const alreadyWatching = watchedIds.includes(item.id);
-    if (alreadyWatching) {
-      setWatchedIds((prev) => prev.filter((id) => id !== item.id));
-      setToastMessage(`Removed alert watch: ${item.title}`);
+    if (!sessionUser) return;
+    const existingIdx = watchLog.findIndex(
+      (w) => w.itemId === item.id && w.staffEmail === sessionUser.email
+    );
+
+    if (existingIdx !== -1) {
+      setWatchLog((prev) => prev.filter((_, i) => i !== existingIdx));
+      setToastMessage(`Removed watch alert for ${item.title}`);
       return;
     }
 
-    setWatchedIds((prev) => [...prev, item.id]);
-    const msg = `Alert set: ${item.title} (${item.scheduledDate || "Rolling"}) — ${item.chamberOrBody}`;
-    setAlertLog((prev) => [msg, ...prev.slice(0, 9)]);
+    const nowTime = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date());
+
+    const newEntry: WatchLogEntry = {
+      id: `watch-${Date.now()}`,
+      itemId: item.id,
+      itemTitle: item.title,
+      scheduledDate: item.scheduledDate,
+      chamberOrBody: item.chamberOrBody,
+      staffName: sessionUser.name,
+      staffEmail: sessionUser.email,
+      watchedAt: `Today ${nowTime}`,
+    };
+
+    setWatchLog((prev) => [newEntry, ...prev]);
 
     if (typeof window !== "undefined" && "Notification" in window) {
       try {
@@ -197,47 +303,11 @@ export default function EditorialHubPage() {
           });
         }
       } catch {
-        // Fallback to in-app alert log when browser blocks notifications
+        // Fallback silently when browser blocks notifications
       }
     }
 
-    setToastMessage(`Notification armed for ${item.title}`);
-  };
-
-  const openJobModal = (prefillTitle = "", prefillBeat = "") => {
-    setJobDraft((prev) => ({
-      ...prev,
-      details: prefillTitle
-        ? `${prefillTitle}${prefillBeat ? ` (${prefillBeat})` : ""}`
-        : prev.details,
-    }));
-    setJobModalOpen(true);
-  };
-
-  const handleQueueJob = (e: React.FormEvent) => {
-    e.preventDefault();
-    const prefix =
-      jobDraft.brand === "E-FWD"
-        ? "EFWD"
-        : jobDraft.brand === "Bunkered"
-        ? "BUNK"
-        : jobDraft.brand === "Scots Mag"
-        ? "SM"
-        : "EV";
-    const ref = `${prefix}-20261215-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-    setQueuedJobs((prev) => [
-      {
-        reference: ref,
-        brand: jobDraft.brand,
-        bookingType: jobDraft.bookingType,
-        date: jobDraft.date,
-        details: jobDraft.details,
-      },
-      ...prev,
-    ]);
-    setJobModalOpen(false);
-    setJobDraft((prev) => ({ ...prev, details: "" }));
-    setToastMessage(`Queued job draft ${ref} for evbooking.link`);
+    setToastMessage(`${sessionUser.name} is now watching: ${item.title}`);
   };
 
   const estimatedStorageMb = (indexedArticlesCount * 1.1) / 1024;
@@ -247,13 +317,12 @@ export default function EditorialHubPage() {
   const dailyReads = cronRunsPerDay * 250 + 420;
 
   const calendarDays = [
-    "2026-12-14",
-    "2026-12-15",
-    "2026-12-16",
-    "2026-12-17",
-    "2026-12-18",
-    "2026-12-19",
-    "2026-12-20",
+    todayIso,
+    tomorrowIso,
+    getUkIsoDateOffset(2),
+    getUkIsoDateOffset(3),
+    getUkIsoDateOffset(4),
+    getUkIsoDateOffset(7),
   ];
 
   const itemsForSelectedDate = SEED_RADAR_ITEMS.filter(
@@ -268,6 +337,164 @@ export default function EditorialHubPage() {
     "Nuclear",
     "Policy & Workforce",
   ];
+
+  const renderRadarCard = (item: RadarItem) => {
+    const watchersForItem = watchLog.filter((w) => w.itemId === item.id);
+    const isWatchedByMe = sessionUser
+      ? watchersForItem.some((w) => w.staffEmail === sessionUser.email)
+      : false;
+
+    return (
+      <article
+        key={item.id}
+        className="rounded-xl border border-[#e5e2dc] bg-white p-4 space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="font-bold text-[#f04c23]">
+            {item.chamberOrBody} &bull; {item.itemType}
+          </span>
+          <span className="font-semibold text-[#52525b]">
+            {item.scheduledDate || "Rolling"} ({item.timeWindow})
+          </span>
+        </div>
+
+        <h4 className="text-base font-bold text-[#18181b]">{item.title}</h4>
+        <p className="text-xs text-[#52525b]">{item.detailSummary}</p>
+
+        {watchersForItem.length > 0 && (
+          <div className="text-[11px] text-[#52525b]">
+            Watched by:{" "}
+            <strong className="text-[#18181b]">
+              {watchersForItem.map((w) => w.staffName).join(", ")}
+            </strong>
+          </div>
+        )}
+
+        {item.pastCoverage.length > 0 && (
+          <div className="rounded-lg bg-[#f6f5f2] p-2.5 text-[11px]">
+            <div className="font-bold text-[#18181b] mb-1">
+              Related EnergyVoice.com Coverage
+            </div>
+            <ul className="space-y-1">
+              {item.pastCoverage.map((cov) => (
+                <li key={cov.url}>
+                  <a
+                    href={cov.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-[#f04c23] hover:underline"
+                  >
+                    {cov.title}
+                  </a>{" "}
+                  <span className="text-[#52525b]">({cov.publishedAt})</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={item.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#18181b] underline"
+            >
+              Official Source
+            </a>
+            {item.transcriptOrBriefUrl && (
+              <a
+                href={item.transcriptOrBriefUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#52525b] underline"
+              >
+                {item.transcriptLabel || "Transcript / Briefing"}
+              </a>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => toggleWatchItem(item)}
+              className={`rounded px-2.5 py-1 text-[11px] font-semibold ${
+                isWatchedByMe
+                  ? "bg-[#18181b] text-white"
+                  : "border border-[#e5e2dc] bg-white text-[#18181b]"
+              }`}
+            >
+              {isWatchedByMe ? "Watching Alert" : "Watch Alert"}
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  const renderPaginatedHorizonSection = (
+    key: HorizonBucketKey,
+    heading: string,
+    subtitle: string,
+    items: RadarItem[]
+  ) => {
+    const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
+    const currentPage = Math.min(sectionPages[key], totalPages);
+    const startIdx = (currentPage - 1) * ITEMS_PER_PAGE;
+    const visibleItems = items.slice(startIdx, startIdx + ITEMS_PER_PAGE);
+
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#e5e2dc] pb-1.5">
+          <div>
+            <h3 className="font-display-ev text-lg font-bold uppercase tracking-wide text-[#18181b]">
+              {heading}{" "}
+              <span className="ml-1 rounded bg-[#f6f5f2] px-2 py-0.5 text-xs font-semibold text-[#52525b] border border-[#e5e2dc]">
+                {items.length}
+              </span>
+            </h3>
+            <p className="text-[11px] text-[#52525b]">{subtitle}</p>
+          </div>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() =>
+                  setSectionPages((prev) => ({ ...prev, [key]: currentPage - 1 }))
+                }
+                className="rounded border border-[#e5e2dc] bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <span className="font-semibold text-[#52525b]">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() =>
+                  setSectionPages((prev) => ({ ...prev, [key]: currentPage + 1 }))
+                }
+                className="rounded border border-[#e5e2dc] bg-white px-2 py-0.5 font-semibold disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </div>
+
+        {visibleItems.length === 0 ? (
+          <div className="rounded-xl border border-[#e5e2dc] bg-white p-4 text-xs text-[#52525b]">
+            No matching parliamentary items scheduled in this window.
+          </div>
+        ) : (
+          <div className="space-y-3">{visibleItems.map(renderRadarCard)}</div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -286,20 +513,18 @@ export default function EditorialHubPage() {
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-[#f04c23] font-display-ev text-lg font-extrabold text-white">
               EV
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-display-ev text-xl font-bold tracking-tight text-[#18181b]">
-                  Energy Editorial Hub
-                </h1>
-                <span className="rounded bg-[#f6f5f2] px-2 py-0.5 text-[11px] font-semibold text-[#52525b] border border-[#e5e2dc]">
-                  editorial.evbooking.link
-                </span>
-              </div>
+            <div className="flex items-center gap-2">
+              <h1 className="font-display-ev text-xl font-bold tracking-tight text-[#18181b]">
+                Energy Editorial Hub
+              </h1>
+              <span className="rounded bg-[#f6f5f2] px-2 py-0.5 text-[11px] font-semibold text-[#52525b] border border-[#e5e2dc]">
+                editorial.evbooking.link
+              </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {hasHubAccess && (
+            {sessionUser && hasHubAccess && (
               <nav aria-label="Editorial Hub sections" className="flex items-center gap-1">
                 <button
                   type="button"
@@ -339,38 +564,10 @@ export default function EditorialHubPage() {
               </nav>
             )}
 
-            <label className="flex items-center gap-1.5 rounded-md border border-[#e5e2dc] bg-[#f6f5f2] px-2 py-1 text-[11px] font-semibold text-[#18181b]">
-              <span>Role:</span>
-              <select
-                value={authGroup}
-                onChange={(e) => {
-                  const nextGroup = e.target.value as SharedAuthGroup;
-                  setAuthGroup(nextGroup);
-                  if (
-                    activeTab === "costs" &&
-                    !canAccessLiveCostData(nextGroup)
-                  ) {
-                    setActiveTab("radar");
-                  }
-                }}
-                className="bg-transparent font-bold text-[#f04c23] focus:outline-none"
-              >
-                {SHARED_AUTH_GROUPS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {canBookJob && (
-              <button
-                type="button"
-                onClick={() => openJobModal()}
-                className="rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#27272a]"
-              >
-                + Book a Job
-              </button>
+            {sessionUser && (
+              <span className="rounded-md border border-[#e5e2dc] bg-[#f6f5f2] px-2.5 py-1 text-[11px] font-semibold text-[#18181b]">
+                {sessionUser.name} ({sessionUser.role})
+              </span>
             )}
           </div>
         </div>
@@ -378,14 +575,17 @@ export default function EditorialHubPage() {
         <div className="border-t border-[#e5e2dc] bg-[#faf9f6] px-4 py-1.5 text-[11px] text-[#52525b] sm:px-6">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
             <span>
-              Shared <code>.evbooking.link</code> session scope:{" "}
-              <strong className="text-[#18181b]">{authGroup}</strong>
-              {authGroup === "EDITORIAL" &&
-                " — Event Archive & Member Hub hidden; Book a Job active."}
-              {authGroup === "EVENTS" &&
-                " — Editorial Hub hidden for EVENTS users."}
-              {(authGroup === "ADMIN" || authGroup === "AV_STAFF") &&
-                " — Full Editorial Hub & Live Cost & Data access."}
+              {sessionUser ? (
+                <>
+                  Signed in via shared <code>.evbooking.link</code> session as{" "}
+                  <strong className="text-[#18181b]">{sessionUser.name}</strong> (
+                  <code>{sessionUser.role}</code>)
+                  {sessionUser.role === "EDITORIAL" &&
+                    " — Event Archive & Member Hub hidden on evbooking.link."}
+                </>
+              ) : (
+                "Shared .evbooking.link session required."
+              )}
             </span>
             <a
               href="https://evbooking.link"
@@ -398,7 +598,34 @@ export default function EditorialHubPage() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
-        {!hasHubAccess ? (
+        {authLoading ? (
+          <section className="rounded-xl border border-[#e5e2dc] bg-white p-8 text-center text-sm text-[#52525b]">
+            Verifying shared <code>.evbooking.link</code> session...
+          </section>
+        ) : !sessionUser ? (
+          <section className="rounded-xl border border-[#e5e2dc] bg-white p-8 text-center shadow-sm space-y-3">
+            <h2 className="font-display-ev text-2xl font-bold text-[#18181b]">
+              Sign In Required (Shared .evbooking.link Session)
+            </h2>
+            <p className="mx-auto max-w-xl text-sm text-[#52525b]">
+              Sign in with your Energy Voice production account on{" "}
+              <code>evbooking.link</code>. Once authenticated, your{" "}
+              <code>.evbooking.link</code> session carries across automatically to{" "}
+              <code>editorial.evbooking.link</code>.
+            </p>
+            {!authConfigured && (
+              <p className="mx-auto max-w-xl rounded-md bg-[#fff8c5] border border-[#d4a72c] px-3 py-2 text-xs text-[#4d3800]">
+                Setup note: Add the matching <code>AUTH_SECRET</code> environment secret in Cloudflare Pages for <code>energy-editorial-hub</code> to verify <code>.evbooking.link</code> cookies.
+              </p>
+            )}
+            <a
+              href="https://evbooking.link/login"
+              className="mt-2 inline-block rounded-md bg-[#f04c23] px-4 py-2 text-xs font-bold text-white hover:bg-[#d63e18]"
+            >
+              Sign In on evbooking.link
+            </a>
+          </section>
+        ) : !hasHubAccess ? (
           <section className="rounded-xl border border-[#e5e2dc] bg-white p-8 text-center shadow-sm">
             <h2 className="font-display-ev text-2xl font-bold text-[#18181b]">
               Editorial Hub Restricted for EVENTS Role
@@ -485,7 +712,10 @@ export default function EditorialHubPage() {
                   <select
                     id="radar-parliament"
                     value={parliamentFilter}
-                    onChange={(e) => setParliamentFilter(e.target.value)}
+                    onChange={(e) => {
+                      setParliamentFilter(e.target.value);
+                      setSectionPages({ today: 1, tomorrow: 1, restOfWeek: 1, nextWeek: 1 });
+                    }}
                     className="w-full rounded-md border border-[#e5e2dc] bg-[#f6f5f2] px-3 py-2 text-xs text-[#18181b]"
                   >
                     <option value="ALL">All Parliaments</option>
@@ -500,7 +730,10 @@ export default function EditorialHubPage() {
                   <select
                     id="radar-beat"
                     value={beatFilter}
-                    onChange={(e) => setBeatFilter(e.target.value)}
+                    onChange={(e) => {
+                      setBeatFilter(e.target.value);
+                      setSectionPages({ today: 1, tomorrow: 1, restOfWeek: 1, nextWeek: 1 });
+                    }}
                     className="w-full rounded-md border border-[#e5e2dc] bg-[#f6f5f2] px-3 py-2 text-xs text-[#18181b]"
                   >
                     <option value="ALL">All Beats</option>
@@ -531,7 +764,7 @@ export default function EditorialHubPage() {
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                 <div className="rounded-xl border border-[#e5e2dc] bg-white p-4">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#52525b] mb-3">
-                    December 2026 Schedule
+                    Upcoming Schedule Dates
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
                     {calendarDays.map((day) => {
@@ -566,140 +799,76 @@ export default function EditorialHubPage() {
                   </h3>
                   {itemsForSelectedDate.length === 0 ? (
                     <p className="text-xs text-[#52525b]">
-                      No seeded items on this date. Select 2026-12-15 or 2026-12-16 to inspect sessions.
+                      No items scheduled on this date.
                     </p>
                   ) : (
-                    itemsForSelectedDate.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-lg border border-[#e5e2dc] bg-[#faf9f6] p-3.5 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-bold text-[#f04c23]">{item.chamberOrBody}</span>
-                          <span className="text-[#52525b]">{item.timeWindow}</span>
-                        </div>
-                        <div className="text-sm font-bold text-[#18181b]">{item.title}</div>
-                        <p className="text-xs text-[#52525b]">{item.detailSummary}</p>
-                      </div>
-                    ))
+                    itemsForSelectedDate.map(renderRadarCard)
                   )}
                 </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <div className="lg:col-span-2 space-y-3">
-                  {filteredRadarItems.length === 0 ? (
-                    <div className="rounded-xl border border-[#e5e2dc] bg-white p-6 text-xs text-[#52525b]">
-                      No matching parliamentary items found for current filters.
-                    </div>
+                <div className="lg:col-span-2 space-y-6">
+                  {radarMode === "past" ? (
+                    filteredRadarItems.length === 0 ? (
+                      <div className="rounded-xl border border-[#e5e2dc] bg-white p-6 text-xs text-[#52525b]">
+                        No matching past parliamentary events found.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {filteredRadarItems.map(renderRadarCard)}
+                      </div>
+                    )
                   ) : (
-                    filteredRadarItems.map((item) => {
-                      const isWatched = watchedIds.includes(item.id);
-                      return (
-                        <article
-                          key={item.id}
-                          className="rounded-xl border border-[#e5e2dc] bg-white p-4 space-y-2.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                            <span className="font-bold text-[#f04c23]">
-                              {item.chamberOrBody} &bull; {item.itemType}
-                            </span>
-                            <span className="font-semibold text-[#52525b]">
-                              {item.scheduledDate || "Rolling"} ({item.timeWindow})
-                            </span>
-                          </div>
-
-                          <h3 className="text-base font-bold text-[#18181b]">{item.title}</h3>
-                          <p className="text-xs text-[#52525b]">{item.detailSummary}</p>
-
-                          {item.pastCoverage.length > 0 && (
-                            <div className="rounded-lg bg-[#f6f5f2] p-2.5 text-[11px]">
-                              <div className="font-bold text-[#18181b] mb-1">
-                                Related EnergyVoice.com Coverage
-                              </div>
-                              <ul className="space-y-1">
-                                {item.pastCoverage.map((cov) => (
-                                  <li key={cov.url}>
-                                    <a
-                                      href={cov.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="font-semibold text-[#f04c23] hover:underline"
-                                    >
-                                      {cov.title}
-                                    </a>{" "}
-                                    <span className="text-[#52525b]">({cov.publishedAt})</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                            <div className="flex flex-wrap items-center gap-3">
-                              <a
-                                href={item.sourceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-semibold text-[#18181b] underline"
-                              >
-                                Official Source
-                              </a>
-                              {item.transcriptOrBriefUrl && (
-                                <a
-                                  href={item.transcriptOrBriefUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="font-semibold text-[#52525b] underline"
-                                >
-                                  {item.transcriptLabel || "Transcript / Briefing"}
-                                </a>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              {canBookJob && (
-                                <button
-                                  type="button"
-                                  onClick={() => openJobModal(item.title, item.beat)}
-                                  className="rounded border border-[#e5e2dc] bg-[#f6f5f2] px-2.5 py-1 text-[11px] font-semibold text-[#18181b] hover:bg-[#eae7e1]"
-                                >
-                                  Book Coverage
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => toggleWatchItem(item)}
-                                className={`rounded px-2.5 py-1 text-[11px] font-semibold ${
-                                  isWatched
-                                    ? "bg-[#18181b] text-white"
-                                    : "border border-[#e5e2dc] bg-white text-[#18181b]"
-                                }`}
-                              >
-                                {isWatched ? "Watching Alert" : "Watch Alert"}
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })
+                    <>
+                      {renderPaginatedHorizonSection(
+                        "today",
+                        "What's On Today",
+                        `UK date: ${todayIso}`,
+                        horizonBuckets.today
+                      )}
+                      {renderPaginatedHorizonSection(
+                        "tomorrow",
+                        "What's On Tomorrow",
+                        `UK date: ${tomorrowIso}`,
+                        horizonBuckets.tomorrow
+                      )}
+                      {renderPaginatedHorizonSection(
+                        "restOfWeek",
+                        "Rest of This Week",
+                        `Through Sunday ${endOfThisWeekIso}`,
+                        horizonBuckets.restOfWeek
+                      )}
+                      {renderPaginatedHorizonSection(
+                        "nextWeek",
+                        "Next Week & Upcoming Deadlines",
+                        `From Monday after ${endOfThisWeekIso} & open inquiry cutoffs`,
+                        horizonBuckets.nextWeek
+                      )}
+                    </>
                   )}
                 </div>
 
                 <aside className="rounded-xl border border-[#e5e2dc] bg-white p-4 h-fit space-y-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#18181b]">
-                    Reporter Alert Log
+                    Desk Watch Activity
                   </h3>
                   <p className="text-[11px] text-[#52525b]">
-                    Uses browser notifications when permitted and records alerts here.
+                    Shows which team members have armed alerts on parliamentary items.
                   </p>
                   <ul className="space-y-2 text-[11px]">
-                    {alertLog.map((entry, idx) => (
+                    {watchLog.map((entry) => (
                       <li
-                        key={`${idx}-${entry}`}
-                        className="rounded-md bg-[#f6f5f2] p-2 text-[#18181b]"
+                        key={entry.id}
+                        className="rounded-md bg-[#f6f5f2] p-2.5 text-[#18181b] space-y-0.5"
                       >
-                        {entry}
+                        <div className="font-bold text-[#f04c23]">
+                          {entry.staffName} &bull; {entry.watchedAt}
+                        </div>
+                        <div className="font-semibold">{entry.itemTitle}</div>
+                        <div className="text-[#52525b]">
+                          {entry.chamberOrBody} ({entry.scheduledDate || "Rolling"})
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -709,13 +878,22 @@ export default function EditorialHubPage() {
           </section>
         ) : activeTab === "search" ? (
           <section className="space-y-5">
-            <div>
-              <h2 className="font-display-ev text-2xl font-bold text-[#18181b]">
-                EnergyVoice.com Search
-              </h2>
-              <p className="text-xs text-[#52525b]">
-                Natural-language and keyword search across EnergyVoice.com coverage, including 2-character tickers such as <code>BP</code>.
-              </p>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="font-display-ev text-2xl font-bold text-[#18181b]">
+                  EnergyVoice.com Search
+                </h2>
+                <p className="text-xs text-[#52525b]">
+                  Searches live EnergyVoice.com coverage via natural-language or keyword lookup (including 2-character tickers such as <code>BP</code>).
+                </p>
+              </div>
+              <span className="text-[11px] font-semibold text-[#52525b]">
+                {evLoading
+                  ? "Searching EnergyVoice.com..."
+                  : evSourceMode === "live_rss"
+                  ? `Live EnergyVoice.com feed (${evResults.length} results)`
+                  : `Fallback index (${evResults.length} results)`}
+              </span>
             </div>
 
             <div className="rounded-xl border border-[#e5e2dc] bg-white p-4 grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -728,7 +906,7 @@ export default function EditorialHubPage() {
                   type="text"
                   value={evQuery}
                   onChange={(e) => setEvQuery(e.target.value)}
-                  placeholder='Try "BP", "SSE", "NESO grid delays", or "Grangemouth transition"'
+                  placeholder='Try "BP", "Rosebank", "NESO grid delays", or "Grangemouth"'
                   className="w-full rounded-md border border-[#e5e2dc] bg-[#f6f5f2] px-3 py-2 text-xs text-[#18181b]"
                 />
               </div>
@@ -743,36 +921,51 @@ export default function EditorialHubPage() {
                   className="w-full rounded-md border border-[#e5e2dc] bg-[#f6f5f2] px-3 py-2 text-xs text-[#18181b]"
                 >
                   <option value="ALL">All Sections</option>
-                  <option value="North Sea / E&P">North Sea / E&amp;P</option>
-                  <option value="Energy Transition">Energy Transition</option>
-                  <option value="Policy & Markets">Policy &amp; Markets</option>
+                  <option value="Oil & Gas">Oil &amp; Gas / North Sea</option>
+                  <option value="Renewables">Renewables / Energy Transition</option>
+                  <option value="Policy">Policy &amp; Markets</option>
                 </select>
               </div>
             </div>
 
+            {evParsed.isNaturalLanguage && evParsed.cleanedQuery.length >= MIN_SEARCH_QUERY_LENGTH && (
+              <div className="rounded-md border border-[#e5e2dc] bg-white px-3 py-2 text-[11px] text-[#52525b]">
+                Natural-language query parsed to search terms:{" "}
+                <strong className="text-[#18181b]">
+                  {evParsed.terms.join(", ") || evParsed.cleanedQuery}
+                </strong>
+              </div>
+            )}
+
             <div className="space-y-3">
-              {filteredEvArticles.map((article) => (
-                <article
-                  key={article.id}
-                  className="rounded-xl border border-[#e5e2dc] bg-white p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between text-[11px] text-[#52525b]">
-                    <span className="font-bold text-[#f04c23]">{article.section}</span>
-                    <span>{article.publishedAt}</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#18181b]">
-                    <a
-                      href={article.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:underline"
-                    >
-                      {article.title}
-                    </a>
-                  </h3>
-                  <p className="text-xs text-[#52525b]">{article.excerpt}</p>
-                </article>
-              ))}
+              {evResults.length === 0 && !evLoading ? (
+                <div className="rounded-xl border border-[#e5e2dc] bg-white p-6 text-xs text-[#52525b]">
+                  No matching EnergyVoice.com articles returned for &ldquo;{debouncedEvQuery}&rdquo;. Try shorter entity keywords (for example <code>BP</code>, <code>Shell</code>, <code>Grangemouth</code>, or <code>NESO</code>).
+                </div>
+              ) : (
+                evResults.map((article) => (
+                  <article
+                    key={article.id}
+                    className="rounded-xl border border-[#e5e2dc] bg-white p-4 space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-[11px] text-[#52525b]">
+                      <span className="font-bold text-[#f04c23]">{article.section}</span>
+                      <span>{article.publishedAt}</span>
+                    </div>
+                    <h3 className="text-base font-bold text-[#18181b]">
+                      <a
+                        href={article.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:underline"
+                      >
+                        {article.title}
+                      </a>
+                    </h3>
+                    <p className="text-xs text-[#52525b]">{article.excerpt}</p>
+                  </article>
+                ))
+              )}
             </div>
           </section>
         ) : (
@@ -851,136 +1044,7 @@ export default function EditorialHubPage() {
                 />
               </div>
             </div>
-          </section>
-        )}
-
-        {queuedJobs.length > 0 && (
-          <section className="mt-6 rounded-xl border border-[#e5e2dc] bg-white p-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#18181b]">
-              Queued Editorial Job Drafts ({queuedJobs.length})
-            </h3>
-            <ul className="space-y-1.5 text-xs">
-              {queuedJobs.map((j) => (
-                <li
-                  key={j.reference}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#f6f5f2] px-3 py-2"
-                >
-                  <span>
-                    <strong className="text-[#f04c23]">{j.reference}</strong> &bull; {j.brand} &bull;{" "}
-                    {j.bookingType} ({j.date}) — {j.details}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
       </main>
-
-      {jobModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        >
-          <div className="w-full max-w-md rounded-xl border border-[#e5e2dc] bg-white p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display-ev text-xl font-bold text-[#18181b]">
-                Book an Editorial Job
-              </h2>
-              <button
-                type="button"
-                onClick={() => setJobModalOpen(false)}
-                className="rounded border border-[#e5e2dc] px-2 py-1 text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
-
-            <form onSubmit={handleQueueJob} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold mb-1">Brand</label>
-                  <select
-                    value={jobDraft.brand}
-                    onChange={(e) =>
-                      setJobDraft((prev) => ({
-                        ...prev,
-                        brand: e.target.value as JobBookingDraft["brand"],
-                      }))
-                    }
-                    className="w-full rounded border border-[#e5e2dc] bg-[#f6f5f2] px-2.5 py-2"
-                  >
-                    <option value="Energy Voice">Energy Voice (EV-)</option>
-                    <option value="E-FWD">E-FWD (EFWD-)</option>
-                    <option value="Bunkered">Bunkered (BUNK-)</option>
-                    <option value="Scots Mag">Scots Mag (SM-)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={jobDraft.date}
-                    onChange={(e) =>
-                      setJobDraft((prev) => ({ ...prev, date: e.target.value }))
-                    }
-                    className="w-full rounded border border-[#e5e2dc] bg-[#f6f5f2] px-2.5 py-2"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold mb-1">Booking Type</label>
-                <select
-                  value={jobDraft.bookingType}
-                  onChange={(e) =>
-                    setJobDraft((prev) => ({
-                      ...prev,
-                      bookingType: e.target.value as JobBookingDraft["bookingType"],
-                    }))
-                  }
-                  className="w-full rounded border border-[#e5e2dc] bg-[#f6f5f2] px-2.5 py-2"
-                >
-                  <option value="Event Coverage">Event Coverage</option>
-                  <option value="Interview">Interview</option>
-                  <option value="Record and Edit">Record and Edit</option>
-                  <option value="Podcast Recording">Podcast Recording</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold mb-1">Brief / Topic</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={jobDraft.details}
-                  onChange={(e) =>
-                    setJobDraft((prev) => ({ ...prev, details: e.target.value }))
-                  }
-                  className="w-full rounded border border-[#e5e2dc] bg-[#f6f5f2] px-2.5 py-2"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setJobModalOpen(false)}
-                  className="rounded border border-[#e5e2dc] px-3 py-1.5 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded bg-[#f04c23] px-3.5 py-1.5 font-bold text-white"
-                >
-                  Queue Job
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

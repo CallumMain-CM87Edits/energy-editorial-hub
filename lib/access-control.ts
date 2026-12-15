@@ -18,7 +18,3 @@ export function canAccessLiveCostData(group: SharedAuthGroup): boolean {
 export function canSeeEventArchiveAndMemberHub(group: SharedAuthGroup): boolean {
   return group === "ADMIN" || group === "AV_STAFF";
 }
-
-export function canBookEditorialJob(group: SharedAuthGroup): boolean {
-  return group === "EDITORIAL" || group === "ADMIN" || group === "AV_STAFF";
-}
