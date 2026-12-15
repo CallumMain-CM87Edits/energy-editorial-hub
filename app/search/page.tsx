@@ -9,6 +9,15 @@ import {
   useEditorialSession,
 } from "@/lib/editorial-hub";
 
+function cleanResultText(raw: string | undefined): string {
+  if (!raw) return "";
+  return raw
+    .replace(/\bPOST\b/gi, "")
+    .replace(/energyvoice\.com\s*[·\-–—|]?\s*/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export default function EnergyVoiceSearchPage() {
   const { user, authChecked } = useEditorialSession();
 
@@ -26,16 +35,14 @@ export default function EnergyVoiceSearchPage() {
         : "/api/search";
       const res = await fetch(endpoint, { credentials: "include" });
       if (!res.ok) {
-        throw new Error(`EnergyVoice search returned ${res.status}`);
+        throw new Error(`Search request returned ${res.status}`);
       }
       const data = (await res.json()) as { results?: SearchResultItem[] };
       const list = Array.isArray(data.results) ? data.results.slice(0, 10) : [];
       setArticles(list);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "Unable to load EnergyVoice.com articles."
+        err instanceof Error ? err.message : "Unable to load articles."
       );
     } finally {
       setLoading(false);
@@ -88,13 +95,10 @@ export default function EnergyVoiceSearchPage() {
         </main>
       ) : (
         <main className="ev-dashboard-wrap">
-          <section
-            className="ev-section-panel"
-            aria-label="EnergyVoice.com Search"
-          >
+          <section className="ev-section-panel" aria-label="Latest Articles">
             <div style={{ marginBottom: "14px" }}>
               <h1 style={{ fontSize: "21px", fontWeight: 700, margin: 0 }}>
-                EnergyVoice.com Search
+                Latest Published Articles
               </h1>
               <p
                 style={{
@@ -103,7 +107,8 @@ export default function EnergyVoiceSearchPage() {
                   margin: "3px 0 0",
                 }}
               >
-                Showing the most recent 10 published EnergyVoice.com articles.
+                Most recent 10 published articles with author, excerpt, and
+                direct link.
               </p>
             </div>
 
@@ -115,8 +120,8 @@ export default function EnergyVoiceSearchPage() {
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search EnergyVoice.com articles..."
-                aria-label="Search EnergyVoice.com articles"
+                placeholder="Search articles by topic, company, or keyword..."
+                aria-label="Search articles"
                 style={{
                   flex: "1 1 300px",
                   padding: "9px 12px",
@@ -181,7 +186,7 @@ export default function EnergyVoiceSearchPage() {
                     color: "var(--color-text-subtle)",
                   }}
                 >
-                  Loading EnergyVoice.com articles...
+                  Loading articles...
                 </div>
               ) : articles.length === 0 ? (
                 <div
@@ -191,74 +196,87 @@ export default function EnergyVoiceSearchPage() {
                     color: "var(--color-text-subtle)",
                   }}
                 >
-                  No published articles returned from EnergyVoice.com.
+                  No articles returned.
                 </div>
               ) : (
-                articles.slice(0, 10).map((art, idx) => (
-                  <div
-                    key={art.id || art.url || idx}
-                    style={{
-                      padding: "12px 16px",
-                      borderBottom:
-                        idx === Math.min(articles.length, 10) - 1
-                          ? "none"
-                          : "1px solid var(--color-border)",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "12px",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <div style={{ maxWidth: "820px" }}>
+                articles.slice(0, 10).map((art, idx) => {
+                  const cleanTitle = cleanResultText(art.title);
+                  const cleanAuthor = cleanResultText(art.author);
+                  const cleanExcerpt = cleanResultText(art.excerpt);
+                  const cleanDate = cleanResultText(art.publishedAt);
+
+                  return (
+                    <div
+                      key={art.id || art.url || idx}
+                      style={{
+                        padding: "14px 16px",
+                        borderBottom:
+                          idx === Math.min(articles.length, 10) - 1
+                            ? "none"
+                            : "1px solid var(--color-border)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: "14px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div style={{ maxWidth: "820px" }}>
+                        <a
+                          href={art.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            fontSize: "15px",
+                            fontWeight: 700,
+                            color: "var(--color-primary)",
+                            textDecoration: "underline",
+                          }}
+                        >
+                          {cleanTitle}
+                        </a>
+
+                        {(cleanAuthor || cleanDate) && (
+                          <div
+                            className="tabular-nums"
+                            style={{
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              color: "var(--color-text-subtle)",
+                              marginTop: "3px",
+                            }}
+                          >
+                            {cleanAuthor ? `By ${cleanAuthor}` : ""}
+                            {cleanAuthor && cleanDate ? " · " : ""}
+                            {cleanDate || ""}
+                          </div>
+                        )}
+
+                        {cleanExcerpt && (
+                          <p
+                            style={{
+                              fontSize: "13px",
+                              color: "var(--color-text-subtle)",
+                              margin: "6px 0 0",
+                              lineHeight: 1.45,
+                            }}
+                          >
+                            {cleanExcerpt}
+                          </p>
+                        )}
+                      </div>
+
                       <a
                         href={art.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{
-                          fontSize: "14px",
-                          fontWeight: 700,
-                          color: "var(--color-primary)",
-                          textDecoration: "underline",
-                        }}
+                        className="ev-source-link-btn"
                       >
-                        {art.title}
+                        Read Article
                       </a>
-                      {art.publishedAt && (
-                        <div
-                          className="tabular-nums"
-                          style={{
-                            fontSize: "11px",
-                            color: "var(--color-text-subtle)",
-                            marginTop: "2px",
-                          }}
-                        >
-                          Published: {art.publishedAt}
-                        </div>
-                      )}
-                      {art.excerpt && (
-                        <div
-                          style={{
-                            fontSize: "12px",
-                            color: "var(--color-text-subtle)",
-                            marginTop: "3px",
-                          }}
-                        >
-                          {art.excerpt}
-                        </div>
-                      )}
                     </div>
-
-                    <a
-                      href={art.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ev-source-link-btn"
-                    >
-                      Read Article
-                    </a>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

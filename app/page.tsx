@@ -34,23 +34,17 @@ export default function EditorialHubHomePage() {
   );
   const [radarItems] = useState<RadarItem[]>(INITIAL_RADAR_ITEMS);
   const [watchList, setWatchList] = useState<WatchAssignment[]>([]);
+  const [selectedEvent, setSelectedEvent] = useState<RadarItem | null>(null);
 
-  // Bottom "Search Previous Events" state with ScotParl / UK Parl / Wales quick filters
   const [pastSearchQuery, setPastSearchQuery] = useState<string>("");
   const [parliamentFilter, setParliamentFilter] =
     useState<ParliamentFilterKey>("ALL");
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(WATCHLIST_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as WatchAssignment[];
-        if (Array.isArray(parsed)) setWatchList(parsed);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
+  const todayIso = getUkTodayIsoDate();
+  const tomorrowIso = addDaysToIsoDate(todayIso, 1);
+  const weekEndIso = getWeekEndIsoUk(todayIso);
+  const endOfMonthIso = getEndOfMonthIso(todayIso);
+  const nextMonthRange = getNextMonthRangeIso(todayIso);
 
   const persistWatchList = useCallback((next: WatchAssignment[]) => {
     setWatchList(next);
@@ -60,6 +54,31 @@ export default function EditorialHubHomePage() {
       // Ignore storage errors
     }
   }, []);
+
+  // Load watchlist & clear items expired at the end of previous UK days
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(WATCHLIST_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as WatchAssignment[];
+        if (Array.isArray(parsed)) {
+          const activeOnly = parsed.filter((entry) => {
+            const expiry = entry.expiresOnDateIso || entry.itemDateIso;
+            return !expiry || expiry >= todayIso;
+          });
+          setWatchList(activeOnly);
+          if (activeOnly.length !== parsed.length) {
+            localStorage.setItem(
+              WATCHLIST_STORAGE_KEY,
+              JSON.stringify(activeOnly)
+            );
+          }
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [todayIso]);
 
   const handleToggleSubscribe = async (item: RadarItem) => {
     if (!user) return;
@@ -81,6 +100,7 @@ export default function EditorialHubHomePage() {
         userName: user.name,
         userRole: user.role,
         subscribedAt: new Date().toISOString(),
+        expiresOnDateIso: item.dateIso,
       };
       persistWatchList([entry, ...watchList]);
       await triggerBrowserNotification(
@@ -88,7 +108,7 @@ export default function EditorialHubHomePage() {
         `${formatUkShortDate(item.dateIso)} · ${item.timeLabel} (${item.source})`
       );
       setNotificationBanner(
-        `Subscribed to "${item.title}" — browser alert enabled.`
+        `Subscribed to "${item.title}" — clears at end of day (${item.dateIso}).`
       );
     }
   };
@@ -96,12 +116,6 @@ export default function EditorialHubHomePage() {
   const handleRemoveWatchEntry = (watchId: string) => {
     persistWatchList(watchList.filter((w) => w.id !== watchId));
   };
-
-  const todayIso = getUkTodayIsoDate();
-  const tomorrowIso = addDaysToIsoDate(todayIso, 1);
-  const weekEndIso = getWeekEndIsoUk(todayIso);
-  const endOfMonthIso = getEndOfMonthIso(todayIso);
-  const nextMonthRange = getNextMonthRangeIso(todayIso);
 
   const categories = useMemo(() => {
     const set = new Set<string>(["All"]);
@@ -172,7 +186,12 @@ export default function EditorialHubHomePage() {
   }, [filteredItems, nextMonthRange.endIso]);
 
   const previousEventsFiltered = useMemo(() => {
-    const q = pastSearchQuery.trim().toLowerCase();
+    const tokens = pastSearchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+
     return radarItems
       .filter((item) => item.dateIso < todayIso)
       .filter((item) => {
@@ -182,10 +201,13 @@ export default function EditorialHubHomePage() {
         return true;
       })
       .filter((item) => {
-        if (!q) return true;
-        const hay =
-          `${item.title} ${item.summary} ${item.source} ${item.category} ${item.dateIso}`.toLowerCase();
-        return hay.includes(q);
+        if (tokens.length === 0) return true;
+        const hay = `${item.title} ${item.summary} ${item.source} ${
+          item.category
+        } ${item.committeeOrBody || ""} ${item.location || ""} ${
+          (item.briefingNotes || []).join(" ")
+        } ${item.dateIso}`.toLowerCase();
+        return tokens.every((tok) => hay.includes(tok));
       })
       .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
   }, [radarItems, todayIso, parliamentFilter, pastSearchQuery]);
@@ -199,7 +221,12 @@ export default function EditorialHubHomePage() {
     const hasDirectStream = Boolean(item.liveStreamUrl);
 
     return (
-      <article key={item.id} className="ev-radar-card">
+      <article
+        key={item.id}
+        className="ev-radar-card"
+        onClick={() => setSelectedEvent(item)}
+        style={{ cursor: "pointer" }}
+      >
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           <div
             style={{
@@ -299,6 +326,7 @@ export default function EditorialHubHomePage() {
               justifyContent: "space-between",
               gap: "8px",
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
@@ -440,7 +468,7 @@ export default function EditorialHubHomePage() {
             </div>
           )}
 
-          {/* Shared Watch List Visible to All Users on Homepage */}
+          {/* Shared Watch List Visible to All Users on Homepage (clears at end of day) */}
           <section
             id="desk-watch-list"
             aria-label="Subscribed Watch List"
@@ -467,8 +495,9 @@ export default function EditorialHubHomePage() {
                     margin: "2px 0 0",
                   }}
                 >
-                  Click <strong>Subscribe</strong> on any event card to enable
-                  browser alerts and share your watch status with the desk.
+                  Click <strong>Subscribe</strong> on any event card for browser
+                  alerts; items automatically clear at the end of their event
+                  day.
                 </p>
               </div>
               <span className="ev-user-badge tabular-nums">
@@ -583,7 +612,7 @@ export default function EditorialHubHomePage() {
                     margin: "3px 0 0",
                   }}
                 >
-                  UK Clock ({todayIso}) · UK, Scotland &amp; Wales (Senedd)
+                  UK Clock ({todayIso}) · Click any card for full event details
                 </p>
               </div>
 
@@ -712,8 +741,8 @@ export default function EditorialHubHomePage() {
                     margin: "3px 0 0",
                   }}
                 >
-                  Search past sessions and filter quickly across ScotParl, UK
-                  Parl, and Wales.
+                  Search past sessions (such as Jackdaw) and filter quickly
+                  across ScotParl, UK Parl, and Wales.
                 </p>
               </div>
 
@@ -753,7 +782,7 @@ export default function EditorialHubHomePage() {
                 type="search"
                 value={pastSearchQuery}
                 onChange={(e) => setPastSearchQuery(e.target.value)}
-                placeholder="Search previous events by keyword, committee, or topic..."
+                placeholder="Search previous events (e.g. jackdaw, budget, grid, wind)..."
                 aria-label="Search previous events"
                 style={{
                   flex: "1 1 280px",
@@ -788,12 +817,206 @@ export default function EditorialHubHomePage() {
                 No previous events match the selected parliament filter or search.
               </div>
             ) : (
-              <div className={getGridClassForCount(previousEventsFiltered.length, 3)}>
+              <div
+                className={getGridClassForCount(previousEventsFiltered.length, 3)}
+              >
                 {previousEventsFiltered.map((item) => renderEventCard(item))}
               </div>
             )}
           </section>
         </main>
+      )}
+
+      {/* Event Details Modal when clicking an event card */}
+      {selectedEvent && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="event-detail-title"
+          onClick={() => setSelectedEvent(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(24, 24, 27, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 200,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "620px",
+              backgroundColor: "var(--color-bg-card)",
+              border: "1px solid var(--color-border)",
+              borderRadius: "var(--radius-md)",
+              padding: "22px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+              boxShadow: "0 12px 32px rgba(0, 0, 0, 0.18)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: "12px",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "6px",
+                    marginBottom: "8px",
+                  }}
+                >
+                  {selectedEvent.region && (
+                    <span className="ev-action-btn">
+                      {selectedEvent.region}
+                    </span>
+                  )}
+                  <span className="ev-user-badge">{selectedEvent.category}</span>
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      color: "var(--color-text-subtle)",
+                    }}
+                  >
+                    {formatUkShortDate(selectedEvent.dateIso)} ·{" "}
+                    {selectedEvent.timeLabel}
+                  </span>
+                </div>
+                <h2
+                  id="event-detail-title"
+                  style={{ fontSize: "18px", fontWeight: 700, margin: 0 }}
+                >
+                  {selectedEvent.title}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedEvent(null)}
+                className="ev-action-btn"
+              >
+                Close
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "10px",
+                padding: "12px",
+                borderRadius: "6px",
+                backgroundColor: "var(--color-bg-subtle)",
+                border: "1px solid var(--color-border)",
+                fontSize: "12px",
+              }}
+            >
+              <div>
+                <strong>Source:</strong> {selectedEvent.source}
+              </div>
+              <div>
+                <strong>Body / Committee:</strong>{" "}
+                {selectedEvent.committeeOrBody || selectedEvent.source}
+              </div>
+              <div>
+                <strong>Location:</strong> {selectedEvent.location || "UK"}
+              </div>
+              <div className="tabular-nums">
+                <strong>Date / Time:</strong> {selectedEvent.dateIso} (
+                {selectedEvent.timeLabel})
+              </div>
+            </div>
+
+            <p
+              style={{
+                fontSize: "14px",
+                lineHeight: 1.55,
+                margin: 0,
+                color: "var(--color-text-main)",
+              }}
+            >
+              {selectedEvent.summary}
+            </p>
+
+            {selectedEvent.briefingNotes &&
+              selectedEvent.briefingNotes.length > 0 && (
+                <div>
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      marginBottom: "6px",
+                    }}
+                  >
+                    Editorial Briefing Notes
+                  </div>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: "18px",
+                      fontSize: "13px",
+                      color: "var(--color-text-subtle)",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {selectedEvent.briefingNotes.map((note, i) => (
+                      <li key={i}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "10px",
+                paddingTop: "12px",
+                borderTop: "1px solid var(--color-border)",
+              }}
+            >
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => handleToggleSubscribe(selectedEvent)}
+                  className="ev-watch-btn ev-watch-btn-active"
+                >
+                  {watchList.some(
+                    (w) => w.itemId === selectedEvent.id && w.userId === user.id
+                  )
+                    ? "Subscribed (Click to Unsubscribe)"
+                    : "Subscribe for Browser Alert"}
+                </button>
+              )}
+
+              <a
+                href={resolveReviewSourceUrl(selectedEvent)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ev-source-link-btn"
+              >
+                {selectedEvent.liveStreamUrl
+                  ? "Watch Live Stream"
+                  : "Review Source"}
+              </a>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

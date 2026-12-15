@@ -30,6 +30,9 @@ export interface RadarItem {
   summary: string;
   url: string;
   liveStreamUrl?: string;
+  committeeOrBody?: string;
+  location?: string;
+  briefingNotes?: string[];
   alertLevel?: "HIGH" | "WATCH" | "NORMAL";
   alertNote?: string;
 }
@@ -45,18 +48,21 @@ export interface WatchAssignment {
   userName: string;
   userRole: string;
   subscribedAt: string;
+  /** Cleared automatically once the UK calendar day passes itemDateIso */
+  expiresOnDateIso: string;
 }
 
 export interface SearchResultItem {
   id: string;
   title: string;
+  author?: string;
   excerpt: string;
   url: string;
   publishedAt?: string;
   publishedTs?: number;
 }
 
-export const WATCHLIST_STORAGE_KEY = "ev-editorial-shared-watchlist-v2";
+export const WATCHLIST_STORAGE_KEY = "ev-editorial-shared-watchlist-v3";
 
 export function resolveReviewSourceUrl(item: RadarItem): string {
   const candidate = (item.liveStreamUrl || item.url || "").trim();
@@ -100,8 +106,14 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Offshore Wind",
     dateIso: "2026-12-15",
     timeLabel: "17:00 GMT",
+    committeeOrBody: "House of Commons / DESNZ",
+    location: "Palace of Westminster, London",
     summary:
       "Committee session reviewing grid reinforcement timelines, transmission charges, and auction round readiness.",
+    briefingNotes: [
+      "Focus on offshore transmission network reinforcement (OTNR) and connection queues.",
+      "Watch for commentary on upcoming auction round timetable and supply chain bottlenecks.",
+    ],
     url: "https://committees.parliament.uk",
     liveStreamUrl: "https://www.parliamentlive.tv/Commons",
   },
@@ -114,8 +126,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Grid & Power",
     dateIso: "2026-12-15",
     timeLabel: "18:30 GMT",
+    committeeOrBody: "National Energy System Operator & Ofgem",
+    location: "GB Electricity Control / Briefing",
     summary:
       "Technical margin outlook across GB wind generation and North Sea interconnectors.",
+    briefingNotes: [
+      "Reviews winter peak generation margins, wind output variability, and interconnector imports.",
+    ],
     url: "https://www.ofgem.gov.uk",
   },
   {
@@ -127,8 +144,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Policy & Regulation",
     dateIso: "2026-12-16",
     timeLabel: "09:30 GMT",
+    committeeOrBody: "Net Zero, Energy and Transport Committee",
+    location: "Edinburgh (Holyrood)",
     summary:
       "Witness testimony on industrial decarbonisation, Acorn CCS, and Aberdeen/NE Scotland supply chain skills.",
+    briefingNotes: [
+      "Tracks Scottish carbon capture deployment, grid investment in the North East, and skills pipeline.",
+    ],
     url: "https://www.parliament.scot",
     liveStreamUrl: "https://www.scottishparliament.tv/",
   },
@@ -141,8 +163,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Policy & Regulation",
     dateIso: "2026-12-16",
     timeLabel: "11:00 GMT",
+    committeeOrBody: "Economy, Energy and Connectivity Committee",
+    location: "Cardiff Bay (Senedd)",
     summary:
       "Welsh Parliament scrutiny on grid connections, onshore/offshore wind delivery, and Welsh public energy ambitions.",
+    briefingNotes: [
+      "Covers Welsh grid constraints, Celtic Sea/onshore wind delivery, and devolved energy policy.",
+    ],
     url: "https://senedd.wales/senedd-business/senedd-timetable/",
     liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
@@ -155,8 +182,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Supply Chain",
     dateIso: "2026-12-18",
     timeLabel: "11:00 GMT",
+    committeeOrBody: "Crown Estate Scotland / Scottish Ports",
+    location: "Scotland",
     summary:
       "Harbour investment updates across Scottish and UK east coast fabrication yards.",
+    briefingNotes: [
+      "Examines port quay upgrades, marshalling capacity, and domestic fabrication content.",
+    ],
     url: "https://www.crownestatescotland.com",
   },
   {
@@ -168,8 +200,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Offshore Wind",
     dateIso: "2026-12-21",
     timeLabel: "10:00 GMT",
+    committeeOrBody: "Senedd Cymru / Celtic Sea Stakeholders",
+    location: "South Wales / Celtic Sea",
     summary:
       "Review of South Wales port upgrades, Celtic Sea leasing milestones, and regional transmission links.",
+    briefingNotes: [
+      "Focuses on port readiness and grid reinforcement needed for Celtic Sea floating wind.",
+    ],
     url: "https://senedd.wales/senedd-business/",
     liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
@@ -182,8 +219,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Offshore Wind",
     dateIso: "2026-12-28",
     timeLabel: "12:00 GMT",
+    committeeOrBody: "Department for Energy Security and Net Zero",
+    location: "UK",
     summary:
       "Administrative strike price and budget guidance ahead of the next renewable auction window.",
+    briefingNotes: [
+      "Key reference for offshore wind strike prices, budgets, and auction eligibility rules.",
+    ],
     url: "https://www.gov.uk/government/organisations/department-for-energy-security-and-net-zero",
     liveStreamUrl: "https://www.parliamentlive.tv/Commons",
   },
@@ -196,8 +238,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Grid & Power",
     dateIso: "2027-01-12",
     timeLabel: "09:45 GMT",
+    committeeOrBody: "Senedd Cymru / UK Parliament",
+    location: "Cardiff & London",
     summary:
       "Opening 2027 committee and plenary timetable across energy networks, decarbonisation, and industrial policy.",
+    briefingNotes: [
+      "Sets out early 2027 inquiry dates and ministerial appearances.",
+    ],
     url: "https://senedd.wales/senedd-business/senedd-timetable/weekly-timetable/",
     liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
@@ -210,8 +257,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Hydrogen & CCS",
     dateIso: "2027-02-10",
     timeLabel: "10:30 GMT",
+    committeeOrBody: "North Sea & Hydrogen Desk",
+    location: "UK / North Sea",
     summary:
       "Early Q1 2027 policy checkpoints covering hydrogen transport corridors and carbon capture milestones.",
+    briefingNotes: [
+      "Tracks cluster development updates and regulatory milestones in Q1 2027.",
+    ],
     url: "https://www.energyvoice.com",
   },
   {
@@ -223,8 +275,13 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Policy & Regulation",
     dateIso: "2026-12-09",
     timeLabel: "09:45 GMT",
+    committeeOrBody: "Senedd Cymru Committee",
+    location: "Cardiff Bay",
     summary:
       "Previous Welsh Parliament evidence session on Draft Budget 2027-28 and energy/connectivity priorities.",
+    briefingNotes: [
+      "Archived session reviewing Welsh budget allocations and energy/transport scrutiny.",
+    ],
     url: "https://opensenedd.com/record/16453",
     liveStreamUrl: "https://senedd.wales/senedd-now/",
   },
@@ -237,24 +294,52 @@ export const INITIAL_RADAR_ITEMS: RadarItem[] = [
     category: "Grid & Power",
     dateIso: "2026-12-07",
     timeLabel: "10:00 GMT",
+    committeeOrBody: "Scottish Parliament Net Zero Committee",
+    location: "Edinburgh",
     summary:
       "Previous Holyrood committee evidence on north-of-Scotland transmission upgrades and connection queues.",
+    briefingNotes: [
+      "Covered transmission network expansion and connection delays across Scotland.",
+    ],
     url: "https://www.parliament.scot",
     liveStreamUrl: "https://www.scottishparliament.tv/",
   },
   {
     id: "rad-past-3",
-    title: "UK Parliament Energy Security & Net Zero Committee North Sea Inquiry",
+    title: "UK Parliament Energy Security & Net Zero Committee — Jackdaw & North Sea Gas Inquiry",
     source: "UK Parliament",
     region: "UK",
     parliament: "UK_PARL",
     category: "Oil & Gas",
     dateIso: "2026-12-04",
     timeLabel: "14:30 GMT",
+    committeeOrBody: "Energy Security and Net Zero Committee",
+    location: "House of Commons, London",
     summary:
-      "Previous Westminster committee oral evidence on licensing, investment stability, and energy security.",
+      "Previous Westminster committee oral evidence examining the Jackdaw gas field, environmental assessments, UKCS licensing, and energy security.",
+    briefingNotes: [
+      "Includes scrutiny around the Jackdaw North Sea gas development, emissions/climate assessments, and offshore licensing.",
+    ],
     url: "https://committees.parliament.uk",
     liveStreamUrl: "https://www.parliamentlive.tv/Commons",
+  },
+  {
+    id: "rad-past-4",
+    title: "UK Parliament Briefing: Jackdaw Gas Field & Offshore Emissions Scrutiny",
+    source: "UK Parliament / DESNZ & OPRED",
+    region: "UK",
+    parliament: "UK_PARL",
+    category: "Oil & Gas",
+    dateIso: "2026-11-26",
+    timeLabel: "10:15 GMT",
+    committeeOrBody: "House of Commons Library / Offshore Scrutiny",
+    location: "Westminster, London",
+    summary:
+      "Previous parliamentary briefing covering Jackdaw gas field status, scope 3 emissions context, and North Sea gas supply.",
+    briefingNotes: [
+      "Useful background reference when reporting on Jackdaw or UK North Sea gas approvals.",
+    ],
+    url: "https://www.parliament.uk",
   },
 ];
 
@@ -315,7 +400,7 @@ export function getNextMonthRangeIso(isoDate: string): {
 export function getWeekEndIsoUk(todayIso: string): string {
   const [y, m, d] = todayIso.split("-").map((n) => parseInt(n, 10));
   const dateUtc = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
-  const dayOfWeek = (dateUtc.getUTCDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+  const dayOfWeek = (dateUtc.getUTCDay() + 6) % 7;
   const mondayThisWeek = new Date(
     Date.UTC(y, (m || 1) - 1, (d || 1) - dayOfWeek)
   );
@@ -340,7 +425,6 @@ export function formatMonthYearUk(yearMonth: string): string {
   }).format(dt);
 }
 
-// Always use the standard 2-column grid when there is 1 or 2 items in a section
 export function getGridClassForCount(count: number, maxCols: 2 | 3 = 3): string {
   if (count <= 2) return "ev-cards-grid-2";
   return maxCols === 2 ? "ev-cards-grid-2" : "ev-cards-grid-3";
@@ -445,14 +529,22 @@ export function HubNavBar({
                 Search
               </a>
               {isAdmin && (
-                <a
-                  href="/cost-and-data"
-                  className={`ev-nav-btn ${
-                    activePage === "cost" ? "ev-nav-btn-active" : ""
-                  }`}
-                >
-                  Live Cost &amp; Data
-                </a>
+                <>
+                  <a
+                    href="/cost-and-data"
+                    className={`ev-nav-btn ${
+                      activePage === "cost" ? "ev-nav-btn-active" : ""
+                    }`}
+                  >
+                    Live Cost &amp; Data
+                  </a>
+                  <a
+                    href="https://evbooking.link/users"
+                    className="ev-nav-btn"
+                  >
+                    Manage Users
+                  </a>
+                </>
               )}
               <a href="https://evbooking.link" className="ev-booking-hub-btn">
                 Video Booking Hub
@@ -554,15 +646,24 @@ export function HubNavBar({
               Search
             </a>
             {isAdmin && (
-              <a
-                href="/cost-and-data"
-                onClick={() => setMobileMenuOpen(false)}
-                className={`ev-mobile-nav-btn ${
-                  activePage === "cost" ? "ev-mobile-nav-btn-active" : ""
-                }`}
-              >
-                Live Cost &amp; Data
-              </a>
+              <>
+                <a
+                  href="/cost-and-data"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`ev-mobile-nav-btn ${
+                    activePage === "cost" ? "ev-mobile-nav-btn-active" : ""
+                  }`}
+                >
+                  Live Cost &amp; Data
+                </a>
+                <a
+                  href="https://evbooking.link/users"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="ev-mobile-nav-btn"
+                >
+                  Manage Users
+                </a>
+              </>
             )}
             <a
               href="https://evbooking.link"
