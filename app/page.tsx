@@ -52,7 +52,6 @@ function getEndOfCurrentWeekIso(todayIso: string): string {
 export default function EditorialHubPage() {
   const [authLoading, setAuthLoading] = useState(true);
   const [sessionUser, setSessionUser] = useState<EditorialSessionUser | null>(null);
-  const [authConfigured, setAuthConfigured] = useState(true);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("radar");
   const [radarMode, setRadarMode] = useState<RadarMode>("feed");
@@ -101,9 +100,8 @@ export default function EditorialHubPage() {
     let active = true;
     fetch("/api/auth/session")
       .then((res) => res.json())
-      .then((data: { authenticated?: boolean; authConfigured?: boolean; user?: EditorialSessionUser | null }) => {
+      .then((data: { authenticated?: boolean; user?: EditorialSessionUser | null }) => {
         if (!active) return;
-        setAuthConfigured(data.authConfigured !== false);
         setSessionUser(data.user || null);
         setAuthLoading(false);
       })
@@ -519,16 +517,37 @@ export default function EditorialHubPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+      <header className="sticky top-0 z-50 border-b border-[#e5e2dc] bg-white">
+        <div className="mx-auto flex min-h-[56px] max-w-[1260px] flex-wrap items-center justify-between gap-3.5 px-5 py-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("radar")}
+            className="inline-flex shrink-0 items-center gap-2.5 text-left text-[#18181b] focus:outline-none"
+          >
+            <img
+              src="/brand-logo.svg"
+              alt=""
+              aria-hidden="true"
+              className="h-6 w-auto"
+            />
+            <span className="whitespace-nowrap text-[14px] font-bold tracking-[-0.01em] text-[#18181b]">
+              Energy Editorial Hub
+            </span>
+          </button>
+
+          <div className="flex flex-wrap items-center gap-3">
             {sessionUser && hasHubAccess && (
-              <nav aria-label="Editorial Hub sections" className="flex items-center gap-1">
+              <nav
+                aria-label="Primary navigation"
+                className="flex flex-wrap items-center gap-2 text-[13px] font-semibold"
+              >
                 <button
                   type="button"
                   onClick={() => setActiveTab("radar")}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                  className={`whitespace-nowrap rounded-[4px] px-2 py-1 transition-colors ${
                     activeTab === "radar"
-                      ? "bg-[#f04c23] text-white"
-                      : "bg-[#f6f5f2] text-[#18181b] hover:bg-[#eae7e1]"
+                      ? "bg-[#fff1ed] text-[#f04c23]"
+                      : "text-[#18181b] hover:bg-[#f6f5f2]"
                   }`}
                 >
                   Parliamentary Radar
@@ -536,10 +555,10 @@ export default function EditorialHubPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab("search")}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                  className={`whitespace-nowrap rounded-[4px] px-2 py-1 transition-colors ${
                     activeTab === "search"
-                      ? "bg-[#f04c23] text-white"
-                      : "bg-[#f6f5f2] text-[#18181b] hover:bg-[#eae7e1]"
+                      ? "bg-[#fff1ed] text-[#f04c23]"
+                      : "text-[#18181b] hover:bg-[#f6f5f2]"
                   }`}
                 >
                   Energy Voice Search
@@ -548,47 +567,31 @@ export default function EditorialHubPage() {
                   <button
                     type="button"
                     onClick={() => setActiveTab("costs")}
-                    className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                    className={`whitespace-nowrap rounded-[4px] px-2 py-1 transition-colors ${
                       activeTab === "costs"
-                        ? "bg-[#f04c23] text-white"
-                        : "bg-[#f6f5f2] text-[#18181b] hover:bg-[#eae7e1]"
+                        ? "bg-[#fff1ed] text-[#f04c23]"
+                        : "text-[#18181b] hover:bg-[#f6f5f2]"
                     }`}
                   >
                     Live Cost &amp; Data
                   </button>
                 )}
+                <a
+                  href="https://evbooking.link"
+                  className="whitespace-nowrap rounded-[4px] bg-[#f04c23] px-2.5 py-1 text-[12px] font-bold text-white hover:bg-[#d63e18]"
+                >
+                  Booking Hub
+                </a>
               </nav>
             )}
 
             {sessionUser && (
-              <span className="rounded-md border border-[#e5e2dc] bg-[#f6f5f2] px-2.5 py-1 text-[11px] font-semibold text-[#18181b]">
-                {sessionUser.name} ({sessionUser.role})
-              </span>
+              <div className="inline-flex items-center gap-2 border-l border-[#e5e2dc] pl-2.5">
+                <span className="whitespace-nowrap rounded-[4px] bg-[#fff1ed] px-2 py-0.5 text-[11px] font-semibold text-[#f04c23]">
+                  {sessionUser.name} ({sessionUser.role.replace("_", " ")})
+                </span>
+              </div>
             )}
-          </div>
-        </div>
-
-        <div className="border-t border-[#e5e2dc] bg-[#faf9f6] px-4 py-1.5 text-[11px] text-[#52525b] sm:px-6">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-            <span>
-              {sessionUser ? (
-                <>
-                  Signed in via shared <code>.evbooking.link</code> session as{" "}
-                  <strong className="text-[#18181b]">{sessionUser.name}</strong> (
-                  <code>{sessionUser.role}</code>)
-                  {sessionUser.role === "EDITORIAL" &&
-                    " — Event Archive & Member Hub hidden on evbooking.link."}
-                </>
-              ) : (
-                "Shared .evbooking.link session required."
-              )}
-            </span>
-            <a
-              href="https://evbooking.link"
-              className="font-semibold text-[#f04c23] hover:underline"
-            >
-              Return to evbooking.link
-            </a>
           </div>
         </div>
       </header>
@@ -607,13 +610,10 @@ export default function EditorialHubPage() {
               Sign in with your Energy Voice account on{" "}
               <a href="https://evbooking.link/login" className="font-semibold text-[#f04c23] underline">
                 EVBooking.link
-              </a>
+              </a>{" "}
+              and your session will carry across automatically to{" "}
+              <code>editorial.evbooking.link</code>.
             </p>
-            {!authConfigured && (
-              <p className="mx-auto max-w-xl rounded-md bg-[#fff8c5] border border-[#d4a72c] px-3 py-2 text-xs text-[#4d3800]">
-                Setup note: Add the matching <code>AUTH_SECRET</code> environment secret in Cloudflare Pages for <code>energy-editorial-hub</code> to verify <code>.evbooking.link</code> cookies.
-              </p>
-            )}
             <a
               href="https://evbooking.link/login"
               className="mt-2 inline-block rounded-md bg-[#f04c23] px-4 py-2 text-xs font-bold text-white hover:bg-[#d63e18]"
