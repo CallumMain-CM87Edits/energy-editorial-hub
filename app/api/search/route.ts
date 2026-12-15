@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   try {
     const wpUrl = `https://www.energyvoice.com/wp-json/wp/v2/search?search=${encodeURIComponent(
       query
-    )}&per_page=12`;
+    )}&per_page=30`;
 
     const res = await fetch(wpUrl, {
       headers: {
@@ -49,6 +49,7 @@ export async function GET(request: NextRequest) {
           ? `EnergyVoice.com · ${item.subtype.toUpperCase()}`
           : "EnergyVoice.com Coverage",
         publishedAt: "",
+        publishedTs: Number(item.id ?? 0),
       }));
 
       if (results.length > 0) {
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest) {
       const xml = await rssRes.text();
       const itemMatches = Array.from(
         xml.matchAll(/<item>([\s\S]*?)<\/item>/g)
-      ).slice(0, 12);
+      ).slice(0, 30);
       const results = itemMatches.map((match, idx) => {
         const block = match[1] || "";
         const rawTitle =
@@ -82,12 +83,14 @@ export async function GET(request: NextRequest) {
           "https://www.energyvoice.com";
         const pubDate =
           block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]?.trim() || "";
+        const parsedTs = pubDate ? Date.parse(pubDate) : 0;
         return {
           id: `rss-${idx}`,
           title: decodeHtmlEntities(rawTitle),
           url: link,
           excerpt: "EnergyVoice.com Feed Coverage",
           publishedAt: pubDate,
+          publishedTs: Number.isNaN(parsedTs) ? 0 : parsedTs,
         };
       });
       if (results.length > 0) {
@@ -107,6 +110,7 @@ export async function GET(request: NextRequest) {
           url: `https://www.energyvoice.com/?s=${encodeURIComponent(query)}`,
           excerpt: "View full EnergyVoice.com search results in a new tab.",
           publishedAt: "",
+          publishedTs: 0,
         },
       ],
     },

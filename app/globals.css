@@ -111,6 +111,9 @@ body {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
 }
 
 .ev-nav-btn:hover {
@@ -131,6 +134,11 @@ body {
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ev-booking-hub-btn:hover {
@@ -166,6 +174,9 @@ body {
   color: var(--color-text-subtle);
   text-decoration: none;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ev-action-btn:hover {
@@ -240,6 +251,7 @@ body {
     font-weight: 600;
     color: var(--color-text-main);
     cursor: pointer;
+    text-decoration: none;
   }
 
   .ev-mobile-nav-btn-active {
@@ -285,6 +297,7 @@ body {
   }
 }
 
+/* Dashboard Layout & Full-Width Adaptive Grids */
 .ev-dashboard-wrap {
   max-width: 1260px;
   margin: 22px auto;
@@ -301,24 +314,38 @@ body {
   padding: 18px 20px;
 }
 
-.ev-cards-grid {
+/* Full-width 2-column or 3-column grids */
+.ev-cards-grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
+.ev-cards-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ev-cards-grid-1 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
 @media (max-width: 1080px) {
-  .ev-cards-grid {
+  .ev-cards-grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 720px) {
   .ev-dashboard-wrap {
     padding: 0 14px 48px;
   }
 
-  .ev-cards-grid {
+  .ev-cards-grid-3,
+  .ev-cards-grid-2 {
     grid-template-columns: 1fr;
   }
 }
@@ -332,7 +359,7 @@ body {
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
-  min-height: 215px;
+  min-height: 210px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
