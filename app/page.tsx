@@ -502,7 +502,7 @@ export default function EditorialHubPage() {
       )}
 
       <header className="sticky top-0 z-50 border-b border-[#e5e2dc] bg-white">
-        <div className="mx-auto flex min-h-[56px] max-w-[1260px] flex-wrap items-center justify-between gap-3.5 px-5 py-2">
+        <div className="mx-auto flex min-h-[54px] max-w-[1260px] flex-wrap items-center justify-between gap-4 px-6 py-2">
           <button
             type="button"
             onClick={() => setActiveTab("radar")}
@@ -512,7 +512,7 @@ export default function EditorialHubPage() {
               src="/brand-logo.svg"
               alt=""
               aria-hidden="true"
-              className="h-6 w-auto"
+              className="h-[30px] w-auto block"
             />
             <span className="whitespace-nowrap text-[14px] font-bold tracking-[-0.01em] text-[#18181b]">
               Energy Editorial Hub
@@ -523,7 +523,7 @@ export default function EditorialHubPage() {
             {sessionUser && hasHubAccess && (
               <nav
                 aria-label="Primary navigation"
-                className="flex flex-wrap items-center gap-2 text-[13px] font-semibold"
+                className="flex flex-wrap items-center gap-2.5 text-[13px] font-semibold"
               >
                 <button
                   type="button"
@@ -569,12 +569,21 @@ export default function EditorialHubPage() {
               </nav>
             )}
 
-            {sessionUser && (
+            {sessionUser ? (
               <div className="inline-flex items-center gap-2 border-l border-[#e5e2dc] pl-2.5">
                 <span className="whitespace-nowrap rounded-[4px] bg-[#fff1ed] px-2 py-0.5 text-[11px] font-semibold text-[#f04c23]">
                   {sessionUser.name} ({sessionUser.role.replace("_", " ")})
                 </span>
               </div>
+            ) : (
+              !authLoading && (
+                <a
+                  href="https://evbooking.link/login"
+                  className="whitespace-nowrap rounded-[4px] bg-[#f04c23] px-2.5 py-1 text-[12px] font-bold text-white hover:bg-[#d63e18]"
+                >
+                  Log in via EVBooking.link
+                </a>
+              )
             )}
           </div>
         </div>

@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 36" fill="none" role="img" aria-label="Energy Voice">
-  <rect x="0" y="2" width="32" height="32" rx="6" fill="#F04C23"/>
-  <path d="M17.8 7.2C18.6 11.4 15.1 13.7 13.7 16.5C12.5 18.9 13.4 21.8 15.8 23.1C14.7 20.8 15.4 18.2 17.5 16.7C19.2 15.5 20.6 13.8 20.8 11.5C22.8 13.6 23.7 16.8 22.7 19.9C21.6 23.3 18.4 25.6 14.8 25.5C11.1 25.4 8.3 22.3 8.5 18.5C8.7 14.3 12.6 11.1 17.8 7.2Z" fill="#FFFFFF"/>
-  <path d="M16.9 18.4C17.8 19.9 17.6 21.9 16.2 23.1C18.1 23.1 19.8 21.6 19.9 19.7C20 18.1 18.8 16.8 16.9 18.4Z" fill="#F04C23"/>
-  <text x="41" y="24" fill="#18181B" font-family="Barlow Condensed, Figtree, Arial, sans-serif" font-size="21" font-weight="800" letter-spacing="0.03em">ENERGY VOICE</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 44" role="img" aria-label="Energy Voice logo">
+  <rect x="0" y="0" width="212" height="44" rx="4" fill="#F04C23"/>
+  <path d="M26.5 9.5C27.5 14.2 23.8 16.8 22.3 20.1C21.1 22.8 22.1 26.2 24.8 27.6C23.5 25.1 24.3 22.1 26.7 20.4C28.6 19.0 30.1 17.0 30.3 14.4C32.5 16.8 33.5 20.5 32.3 24.0C31.0 27.9 27.4 30.5 23.3 30.4C19.1 30.3 15.9 26.8 16.1 22.4C16.3 17.6 20.7 13.9 26.5 9.5Z" fill="#FFFFFF"/>
+  <text x="43" y="29" fill="#FFFFFF" font-family="Barlow Condensed, Figtree, Arial, sans-serif" font-size="23" font-weight="800" letter-spacing="0.04em">ENERGY VOICE</text>
 </svg>
