@@ -601,12 +601,14 @@ export default function EditorialHubPage() {
         ) : !sessionUser ? (
           <section className="rounded-xl border border-[#e5e2dc] bg-white p-8 text-center shadow-sm space-y-3">
             <h2 className="font-display-ev text-2xl font-bold text-[#18181b]">
-              Sign In Required (Shared .evbooking.link Session)
+              Please log in via EVBooking.link
             </h2>
             <p className="mx-auto max-w-xl text-sm text-[#52525b]">
-              Sign in with your Energy Voice production account on{" "}
-              <code>evbooking.link</code>. Once authenticated, your{" "}
-              <code>.evbooking.link</code> session carries across automatically to{" "}
+              Sign in with your Energy Voice account on{" "}
+              <a href="https://evbooking.link/login" className="font-semibold text-[#f04c23] underline">
+                EVBooking.link
+              </a>{" "}
+              and your session will carry across automatically to{" "}
               <code>editorial.evbooking.link</code>.
             </p>
             {!authConfigured && (
@@ -618,7 +620,7 @@ export default function EditorialHubPage() {
               href="https://evbooking.link/login"
               className="mt-2 inline-block rounded-md bg-[#f04c23] px-4 py-2 text-xs font-bold text-white hover:bg-[#d63e18]"
             >
-              Sign In on evbooking.link
+              Log in via EVBooking.link
             </a>
           </section>
         ) : !hasHubAccess ? (
