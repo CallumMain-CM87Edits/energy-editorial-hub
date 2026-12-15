@@ -501,22 +501,6 @@ export default function EditorialHubPage() {
         </div>
       )}
 
-      <header className="sticky top-0 z-30 border-b border-[#e5e2dc] bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-[#f04c23] font-display-ev text-lg font-extrabold text-white">
-              EV
-            </span>
-            <div className="flex items-center gap-2">
-              <h1 className="font-display-ev text-xl font-bold tracking-tight text-[#18181b]">
-                Energy Editorial Hub
-              </h1>
-              <span className="rounded bg-[#f6f5f2] px-2 py-0.5 text-[11px] font-semibold text-[#52525b] border border-[#e5e2dc]">
-                editorial.evbooking.link
-              </span>
-            </div>
-          </div>
-
       <header className="sticky top-0 z-50 border-b border-[#e5e2dc] bg-white">
         <div className="mx-auto flex min-h-[56px] max-w-[1260px] flex-wrap items-center justify-between gap-3.5 px-5 py-2">
           <button
