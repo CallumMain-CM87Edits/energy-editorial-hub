@@ -1,383 +1,173 @@
 "use client";
 
-export const runtime = "edge";
-
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
-  HubNavBar,
-  SearchResultItem,
+  EditorialHeader,
+  PolicyReportItem,
+  RadarEventItem,
+  getBeatPillClass,
   useEditorialSession,
 } from "@/lib/editorial-hub";
 
-function cleanResultText(raw: string | undefined): string {
-  if (!raw) return "";
-  return raw
-    .replace(/\bPOST\b/gi, "")
-    .replace(/energyvoice\.com\s*[·\-–—|]?\s*/gi, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export default function SearchPage() {
+  const { user } = useEditorialSession();
+  const [query, setQuery] = useState<string>("");
+  const [aiAssist, setAiAssist] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [radarMatches, setRadarMatches] = useState<RadarEventItem[]>([]);
+  const [reportMatches, setReportMatches] = useState<PolicyReportItem[]>([]);
+  const [externalUrl, setExternalUrl] = useState<string>("https://www.energyvoice.com/");
 
-export default function EnergyVoiceSearchPage() {
-  const { user, authChecked } = useEditorialSession();
-
-  const [query, setQuery] = useState("");
-  const [useAiNl, setUseAiNl] = useState(true);
-  const [nlSummary, setNlSummary] = useState<string | null>(null);
-  const [articles, setArticles] = useState<SearchResultItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const loadArticles = useCallback(
-    async (rawQ: string, enableAi: boolean) => {
-      setLoading(true);
-      setErrorMsg(null);
-      setNlSummary(null);
-
-      try {
-        const trimmedRaw = rawQ.trim();
-        let effectiveQuery = trimmedRaw;
-
-        if (trimmedRaw.length >= 2) {
-          const nlRes = await fetch("/api/nl-search", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify({ query: trimmedRaw, useAi: enableAi }),
-          });
-
-          if (nlRes.ok) {
-            const nlData = (await nlRes.json()) as {
-              expandedTerms?: string[];
-              intentSummary?: string;
-            };
-            if (nlData.intentSummary) {
-              setNlSummary(nlData.intentSummary);
-            }
-
-            const cleanedWords = trimmedRaw
-              .toLowerCase()
-              .replace(/[^a-z0-9\s-]/g, " ")
-              .split(/\s+/)
-              .filter(
-                (w) =>
-                  w.length >= 2 &&
-                  ![
-                    "articles",
-                    "article",
-                    "stories",
-                    "story",
-                    "about",
-                    "recent",
-                    "latest",
-                    "what",
-                    "when",
-                    "where",
-                    "which",
-                    "with",
-                    "from",
-                    "on",
-                    "in",
-                    "the",
-                    "of",
-                    "for",
-                    "show",
-                    "find",
-                  ].includes(w)
-              );
-
-            if (cleanedWords.length > 0) {
-              effectiveQuery = cleanedWords.slice(0, 4).join(" ");
-            } else if (
-              Array.isArray(nlData.expandedTerms) &&
-              nlData.expandedTerms.length > 0
-            ) {
-              effectiveQuery = nlData.expandedTerms.slice(0, 3).join(" ");
-            }
-          }
-        }
-
-        const endpoint = effectiveQuery
-          ? `/api/search?q=${encodeURIComponent(effectiveQuery)}`
-          : "/api/search";
-        const res = await fetch(endpoint, { credentials: "include" });
-        if (!res.ok) {
-          throw new Error(`Search request returned ${res.status}`);
-        }
-        const data = (await res.json()) as { results?: SearchResultItem[] };
-        const list = Array.isArray(data.results)
-          ? data.results.slice(0, 10)
-          : [];
-        setArticles(list);
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : "Unable to load articles."
-        );
-      } finally {
-        setLoading(false);
+  const runSearch = async (term: string) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(term)}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setRadarMatches(Array.isArray(data?.radarMatches) ? data.radarMatches : []);
+        setReportMatches(Array.isArray(data?.reportMatches) ? data.reportMatches : []);
+        if (data?.externalSearchUrl) setExternalUrl(data.externalSearchUrl);
       }
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (user) {
-      loadArticles("", true);
+    } finally {
+      setLoading(false);
     }
-  }, [user, loadArticles]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    loadArticles(query, useAiNl);
   };
 
-  return (
-    <div style={{ minHeight: "100vh" }}>
-      <HubNavBar user={user} activePage="search" />
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const initialQ = params.get("q") || "";
+    setQuery(initialQ);
+    runSearch(initialQ);
+  }, []);
 
-      {!authChecked ? (
-        <main className="ev-dashboard-wrap">
-          <div className="ev-section-panel" style={{ fontSize: "14px" }}>
-            Checking session...
+  return (
+    <div>
+      <EditorialHeader user={user} />
+
+      <main className="ev-dashboard-wrap">
+        <section className="ev-section-panel">
+          <div className="ev-section-header">
+            <h1 className="ev-section-title">Archive &amp; Coverage Search</h1>
+            <button
+              type="button"
+              onClick={() => setAiAssist((v) => !v)}
+              className={`ev-watch-btn ${aiAssist ? "ev-watch-btn-active" : ""}`}
+            >
+              {aiAssist ? "AI Assist: ON" : "AI Assist: OFF"}
+            </button>
           </div>
-        </main>
-      ) : !user ? (
-        <main className="ev-dashboard-wrap">
-          <div
-            className="ev-section-panel"
-            style={{
-              maxWidth: "540px",
-              margin: "36px auto",
-              textAlign: "center",
-              padding: "28px",
+
+          <form
+            className="ev-toolbar-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              runSearch(query);
             }}
           >
-            <h1 style={{ fontSize: "20px", fontWeight: 700, margin: "0 0 8px" }}>
-              Please log in via EVBooking.link
-            </h1>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search tickers (BP, SSE, NSTA, NESO, EPL, CCS, SMR, AR7) or topics..."
+              className="ev-input"
+            />
+            <button type="submit" className="ev-source-link-btn">
+              Search
+            </button>
             <a
-              href="https://evbooking.link/login"
-              className="ev-booking-hub-btn"
-              style={{ padding: "9px 16px", fontSize: "13px" }}
+              href={externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ev-action-btn"
             >
-              Go to EVBooking.link Login
+              Search on EnergyVoice.com
             </a>
-          </div>
-        </main>
-      ) : (
-        <main className="ev-dashboard-wrap">
-          <section className="ev-section-panel" aria-label="Latest Articles">
-            <div style={{ marginBottom: "14px" }}>
-              <h1 style={{ fontSize: "21px", fontWeight: 700, margin: 0 }}>
-                Latest Published Articles
-              </h1>
-              <p
-                style={{
-                  fontSize: "13px",
-                  color: "var(--color-text-subtle)",
-                  margin: "3px 0 0",
-                }}
-              >
-                Live published articles from Energy Voice — supports natural
-                language queries and optional AI keyword expansion.
-              </p>
-            </div>
+          </form>
+        </section>
 
-            <form
-              onSubmit={handleSubmit}
-              style={{
-                display: "flex",
-                gap: "10px",
-                flexWrap: "wrap",
-                alignItems: "center",
-              }}
-            >
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask in natural language (e.g. 'stories about floating wind in Wales' or 'Hornsea 3')..."
-                aria-label="Search articles"
-                style={{
-                  flex: "1 1 300px",
-                  padding: "9px 12px",
-                  borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--color-border-strong)",
-                  backgroundColor: "var(--color-bg-card)",
-                  fontSize: "13px",
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setUseAiNl((prev) => !prev)}
-                className={`ev-watch-btn ${useAiNl ? "ev-watch-btn-active" : ""}`}
-              >
-                {useAiNl ? "AI Assist: ON" : "AI Assist: OFF"}
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="ev-booking-hub-btn"
-                style={{ padding: "9px 18px", fontSize: "13px" }}
-              >
-                {loading ? "Loading..." : "Search"}
-              </button>
-              {query.trim() && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setNlSummary(null);
-                    loadArticles("", useAiNl);
-                  }}
-                  className="ev-action-btn"
-                >
-                  Latest 10
-                </button>
-              )}
-            </form>
-
-            {nlSummary && (
-              <div
-                style={{
-                  marginTop: "10px",
-                  fontSize: "12px",
-                  color: "var(--color-text-subtle)",
-                }}
-              >
-                {nlSummary}
+        {loading ? (
+          <div className="ev-empty-box">Searching D1 archive...</div>
+        ) : (
+          <>
+            <section className="ev-section-panel">
+              <div className="ev-section-header">
+                <h2 className="ev-section-title">Matched Radar Events</h2>
+                <span className="ev-count-pill">{radarMatches.length}</span>
               </div>
-            )}
-
-            {errorMsg && (
-              <div
-                role="alert"
-                style={{
-                  marginTop: "12px",
-                  padding: "10px 14px",
-                  borderRadius: "var(--radius-sm)",
-                  backgroundColor: "var(--color-primary-light)",
-                  color: "var(--color-primary)",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                }}
-              >
-                {errorMsg}
-              </div>
-            )}
-
-            <div
-              style={{
-                marginTop: "16px",
-                border: "1px solid var(--color-border)",
-                borderRadius: "6px",
-                overflow: "hidden",
-              }}
-            >
-              {loading ? (
-                <div
-                  style={{
-                    padding: "16px",
-                    fontSize: "13px",
-                    color: "var(--color-text-subtle)",
-                  }}
-                >
-                  Loading articles...
-                </div>
-              ) : articles.length === 0 ? (
-                <div
-                  style={{
-                    padding: "16px",
-                    fontSize: "13px",
-                    color: "var(--color-text-subtle)",
-                  }}
-                >
-                  No live articles returned from Energy Voice for this query.
-                </div>
+              {radarMatches.length === 0 ? (
+                <div className="ev-empty-box">No radar events matched this query.</div>
               ) : (
-                articles.slice(0, 10).map((art, idx) => {
-                  const cleanTitle = cleanResultText(art.title);
-                  const cleanAuthor = cleanResultText(art.author);
-                  const cleanExcerpt = cleanResultText(art.excerpt);
-                  const cleanDate = cleanResultText(art.publishedAt);
-
-                  return (
-                    <div
-                      key={art.id || art.url || idx}
-                      style={{
-                        padding: "14px 16px",
-                        borderBottom:
-                          idx === Math.min(articles.length, 10) - 1
-                            ? "none"
-                            : "1px solid var(--color-border)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: "14px",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div style={{ maxWidth: "820px" }}>
+                <div className="ev-cards-grid-3">
+                  {radarMatches.slice(0, 18).map((ev) => (
+                    <article key={ev.id} className="ev-radar-card">
+                      <div>
+                        <div className="ev-card-meta">
+                          <span className={getBeatPillClass(ev.category)}>
+                            {ev.category || "Policy & Regulation"}
+                          </span>
+                          <time className="tabular-nums">{ev.dateIso}</time>
+                        </div>
+                        <h3 className="ev-card-title">{ev.title}</h3>
+                        <p className="ev-card-summary">{ev.summary}</p>
+                      </div>
+                      <div className="ev-card-actions">
                         <a
-                          href={art.url}
+                          href={ev.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          style={{
-                            fontSize: "15px",
-                            fontWeight: 700,
-                            color: "var(--color-primary)",
-                            textDecoration: "underline",
-                          }}
+                          className="ev-source-link-btn"
                         >
-                          {cleanTitle}
+                          Review Source
                         </a>
-
-                        {(cleanAuthor || cleanDate) && (
-                          <div
-                            className="tabular-nums"
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: 600,
-                              color: "var(--color-text-subtle)",
-                              marginTop: "3px",
-                            }}
-                          >
-                            {cleanAuthor ? `By ${cleanAuthor}` : ""}
-                            {cleanAuthor && cleanDate ? " · " : ""}
-                            {cleanDate || ""}
-                          </div>
-                        )}
-
-                        {cleanExcerpt && (
-                          <p
-                            style={{
-                              fontSize: "13px",
-                              color: "var(--color-text-subtle)",
-                              margin: "6px 0 0",
-                              lineHeight: 1.45,
-                            }}
-                          >
-                            {cleanExcerpt}
-                          </p>
-                        )}
                       </div>
-
-                      <a
-                        href={art.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ev-source-link-btn"
-                      >
-                        Read Article
-                      </a>
-                    </div>
-                  );
-                })
+                    </article>
+                  ))}
+                </div>
               )}
-            </div>
-          </section>
-        </main>
-      )}
+            </section>
+
+            <section className="ev-section-panel">
+              <div className="ev-section-header">
+                <h2 className="ev-section-title">Matched Reports &amp; Filings</h2>
+                <span className="ev-count-pill">{reportMatches.length}</span>
+              </div>
+              {reportMatches.length === 0 ? (
+                <div className="ev-empty-box">No reports matched this query.</div>
+              ) : (
+                <div className="ev-report-list">
+                  {reportMatches.slice(0, 20).map((rep) => (
+                    <article key={rep.id} className="ev-report-row">
+                      <div className="ev-report-row-body">
+                        <div className="ev-card-meta">
+                          <span className={getBeatPillClass(rep.category)}>
+                            {rep.category || "Policy & Regulation"}
+                          </span>
+                          {rep.docType && <span className="ev-pill">{rep.docType}</span>}
+                          <time className="tabular-nums">{rep.publishedIso}</time>
+                        </div>
+                        <h3 className="ev-card-title">{rep.title}</h3>
+                        <p className="ev-card-summary">{rep.summary}</p>
+                      </div>
+                      <div className="ev-report-row-action">
+                        <a
+                          href={rep.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ev-source-link-btn"
+                        >
+                          Open Document
+                        </a>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </main>
     </div>
   );
 }
