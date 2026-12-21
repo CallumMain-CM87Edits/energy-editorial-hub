@@ -1,5 +1,5 @@
 import { getRequestContext } from "@cloudflare/next-on-pages";
-import type { PolicyReportItem, RadarEventItem } from "./editorial-hub";
+import type { EvArticleSearchItem, PolicyReportItem, RadarEventItem } from "./editorial-hub";
 
 export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -195,4 +195,46 @@ export async function upsertPolicyReportsToD1(
     inserted += 1;
   }
   return inserted;
+}
+
+
+export async function readEvArticlesFromD1(
+  db: D1DatabaseLike,
+  queryText: string,
+  tokens: string[],
+  limit = 40
+): Promise<EvArticleSearchItem[]> {
+  const cleanQ = String(queryText || "").trim().toLowerCase();
+  const terms = tokens.length > 0 ? tokens : cleanQ ? [cleanQ] : [];
+
+  const res = await db
+    .prepare(
+      `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url
+       FROM ev_articles
+       ORDER BY published_iso DESC
+       LIMIT 1500`
+    )
+    .all<Record<string, unknown>>();
+
+  const rows = Array.isArray(res?.results) ? res.results : [];
+  const mapped: EvArticleSearchItem[] = rows.map((r) => ({
+    url: String(r.url || ""),
+    title: String(r.title || ""),
+    publishedIso: String(r.published_iso || ""),
+    excerpt: r.excerpt ? String(r.excerpt) : "",
+    category: r.category ? String(r.category) : "Policy & Regulation",
+    source: r.source ? String(r.source) : "Energy Voice",
+    thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : null,
+  }));
+
+  if (terms.length === 0) {
+    return mapped.slice(0, limit);
+  }
+
+  return mapped
+    .filter((item) => {
+      const hay = `${item.title} ${item.excerpt} ${item.category || ""} ${item.url}`.toLowerCase();
+      return terms.every((tok) => hay.includes(tok));
+    })
+    .slice(0, limit);
 }

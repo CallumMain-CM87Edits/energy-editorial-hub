@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   getD1Binding,
+  readEvArticlesFromD1,
   readPolicyReportsFromD1,
   readRadarEventsFromD1,
 } from "@/lib/d1-store";
+import type { EvArticleSearchItem } from "@/lib/editorial-hub";
 
 export const runtime = "edge";
 
@@ -32,13 +34,6 @@ function tokenizeSearchQuery(raw: string): string[] {
     .filter((t) => t.length >= 3 || SHORT_INDUSTRY_TERMS.has(t));
 }
 
-export interface EnergyVoiceArticleItem {
-  title: string;
-  url: string;
-  dateLabel: string;
-  excerpt: string;
-}
-
 function decodeXmlEntities(raw: string): string {
   return raw
     .replace(/<!\[CDATA\[|\]\]>/g, "")
@@ -51,12 +46,11 @@ function decodeXmlEntities(raw: string): string {
     .trim();
 }
 
-async function searchEnergyVoiceLive(q: string): Promise<EnergyVoiceArticleItem[]> {
+async function searchEnergyVoiceLiveFallback(q: string): Promise<EvArticleSearchItem[]> {
   if (!q) return [];
-  const results: EnergyVoiceArticleItem[] = [];
+  const results: EvArticleSearchItem[] = [];
   const seen = new Set<string>();
 
-  // 1. Try WordPress REST Search API
   try {
     const wpRes = await fetch(
       `https://www.energyvoice.com/wp-json/wp/v2/search?search=${encodeURIComponent(q)}&per_page=12`,
@@ -78,17 +72,18 @@ async function searchEnergyVoiceLive(q: string): Promise<EnergyVoiceArticleItem[
           results.push({
             title,
             url,
-            dateLabel: String(row?.subtype || "Article"),
+            publishedIso: String(row?.subtype || "Article"),
             excerpt: "",
+            source: "Energy Voice",
+            thumbnailUrl: null,
           });
         }
       }
     }
   } catch {
-    // Fallback to RSS feed below
+    // Fallback to RSS below
   }
 
-  // 2. Fallback / supplement via WordPress RSS search feed
   if (results.length < 6) {
     try {
       const rssRes = await fetch(
@@ -114,13 +109,15 @@ async function searchEnergyVoiceLive(q: string): Promise<EnergyVoiceArticleItem[
           results.push({
             title,
             url,
-            dateLabel: pubDate ? pubDate.slice(0, 16) : "Energy Voice",
+            publishedIso: pubDate ? pubDate.slice(0, 16) : "Energy Voice",
             excerpt: desc.slice(0, 180),
+            source: "Energy Voice",
+            thumbnailUrl: null,
           });
         }
       }
     } catch {
-      // Return whatever we gathered plus direct site search URL
+      // Ignore fallback error
     }
   }
 
@@ -137,11 +134,26 @@ export async function GET(request: Request) {
 
   try {
     const db = getD1Binding();
-    const [evArticles, radar, reports] = await Promise.all([
-      searchEnergyVoiceLive(q),
-      db ? readRadarEventsFromD1(db, 250) : Promise.resolve([]),
-      db ? readPolicyReportsFromD1(db, 250) : Promise.resolve([]),
-    ]);
+    let evArticles: EvArticleSearchItem[] = [];
+    let evSource = "live-fallback";
+
+    if (db) {
+      try {
+        evArticles = await readEvArticlesFromD1(db, q, tokens, 40);
+        evSource = "d1";
+      } catch {
+        evArticles = [];
+      }
+    }
+
+    if (evArticles.length === 0 && q) {
+      evArticles = await searchEnergyVoiceLiveFallback(q);
+      evSource = "live-fallback";
+    }
+
+    const [radar, reports] = db
+      ? await Promise.all([readRadarEventsFromD1(db, 250), readPolicyReportsFromD1(db, 250)])
+      : [[], []];
 
     const matchRecord = (haystack: string) => {
       if (tokens.length === 0) return true;
@@ -168,6 +180,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       query: q,
       tokens,
+      evSource,
       evArticles,
       radarMatches,
       reportMatches,
@@ -177,6 +190,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         error: err instanceof Error ? err.message : "Search failed.",
+        evSource: "error",
         evArticles: [],
         radarMatches: [],
         reportMatches: [],

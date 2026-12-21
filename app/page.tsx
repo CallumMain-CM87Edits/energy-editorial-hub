@@ -34,8 +34,8 @@ export default function EditorialDashboardPage() {
   const [radarSearch, setRadarSearch] = useState<string>("");
   const [selectedBeat, setSelectedBeat] = useState<BeatCategory>("All");
   const [selectedParliament, setSelectedParliament] = useState<string>("ALL");
-  const [alertsOnly, setAlertsOnly] = useState<boolean>(false);
   const [watchList, setWatchList] = useState<WatchEntry[]>([]);
+  const [selectedEvent, setSelectedEvent] = useState<RadarEventItem | null>(null);
 
   useEffect(() => {
     try {
@@ -88,6 +88,15 @@ export default function EditorialDashboardPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!selectedEvent) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedEvent(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedEvent]);
+
   const watcherDisplayName = user?.name || user?.email || "Desk Editor";
 
   const toggleWatch = (ev: RadarEventItem) => {
@@ -124,14 +133,13 @@ export default function EditorialDashboardPage() {
       if (selectedParliament !== "ALL" && (item.parliament || "UK_PARL") !== selectedParliament) {
         return false;
       }
-      if (alertsOnly && !item.isHighAlert) return false;
       if (!q) return true;
       const hay = `${item.title} ${item.summary} ${item.source} ${beat} ${
         item.committeeOrBody || ""
       }`.toLowerCase();
       return hay.includes(q);
     });
-  }, [radarItems, radarSearch, selectedBeat, selectedParliament, alertsOnly]);
+  }, [radarItems, radarSearch, selectedBeat, selectedParliament]);
 
   // Keep all events from today in "Today" until midnight UK time (Europe/London),
   // regardless of morning start time (e.g. 09:30 GMT).
@@ -187,17 +195,21 @@ export default function EditorialDashboardPage() {
           return (
             <article
               key={ev.id}
-              className={`ev-radar-card ${
-                ev.isHighAlert ? "ev-radar-card-alert" : ""
-              }`}
+              role="button"
+              tabIndex={0}
+              onClick={() => setSelectedEvent(ev)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setSelectedEvent(ev);
+                }
+              }}
+              className="ev-radar-card ev-radar-card-clickable"
             >
               <div>
                 <div className="ev-card-meta">
                   <span className="ev-pill">{ev.region || "UK"}</span>
                   <span className={getBeatPillClass(beat)}>{beat}</span>
-                  {ev.isHighAlert && (
-                    <span className="ev-alert-pill">Desk Alert</span>
-                  )}
                   <span className="tabular-nums">
                     {formatReadableDate(ev.dateIso)}
                     {ev.timeLabel ? ` - ${ev.timeLabel}` : ""}
@@ -208,7 +220,7 @@ export default function EditorialDashboardPage() {
                 <p className="ev-card-summary">{ev.summary}</p>
               </div>
 
-              <div className="ev-card-actions">
+              <div className="ev-card-actions" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
                   onClick={() => toggleWatch(ev)}
@@ -321,13 +333,6 @@ export default function EditorialDashboardPage() {
               <option value="SCOT_PARL">Scottish Parliament</option>
               <option value="WELSH_PARL">Senedd Cymru</option>
             </select>
-            <button
-              type="button"
-              onClick={() => setAlertsOnly((v) => !v)}
-              className={`ev-watch-btn ${alertsOnly ? "ev-watch-btn-active" : ""}`}
-            >
-              {alertsOnly ? "Desk Alerts Only: ON" : "Desk Alerts Only"}
-            </button>
           </div>
         </section>
 
@@ -380,6 +385,134 @@ export default function EditorialDashboardPage() {
               )}
             </section>
           </>
+        )}
+
+        {selectedEvent && (
+          <div
+            className="ev-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ev-modal-title"
+            onClick={() => setSelectedEvent(null)}
+          >
+            <div className="ev-modal-panel" onClick={(e) => e.stopPropagation()}>
+              <div className="ev-modal-header">
+                <div>
+                  <div className="ev-card-meta">
+                    <span className="ev-pill">{selectedEvent.region || "UK"}</span>
+                    <span className={getBeatPillClass(selectedEvent.category)}>
+                      {selectedEvent.category || "Policy & Regulation"}
+                    </span>
+                    {selectedEvent.eventType && (
+                      <span className="ev-pill">{selectedEvent.eventType}</span>
+                    )}
+                  </div>
+                  <h2 id="ev-modal-title" className="ev-modal-title">
+                    {selectedEvent.title}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close event details"
+                  onClick={() => setSelectedEvent(null)}
+                  className="ev-modal-close"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="ev-modal-grid">
+                <div className="ev-modal-field">
+                  <div className="ev-modal-field-label">Date &amp; Time</div>
+                  <div className="ev-modal-field-value tabular-nums">
+                    {formatReadableDate(selectedEvent.dateIso)} ({selectedEvent.dateIso})
+                    {selectedEvent.timeLabel ? ` · ${selectedEvent.timeLabel}` : ""}
+                  </div>
+                </div>
+                <div className="ev-modal-field">
+                  <div className="ev-modal-field-label">Source &amp; Legislature</div>
+                  <div className="ev-modal-field-value">
+                    {selectedEvent.source} ({selectedEvent.parliament || "UK_PARL"})
+                  </div>
+                </div>
+                <div className="ev-modal-field">
+                  <div className="ev-modal-field-label">Committee / Body</div>
+                  <div className="ev-modal-field-value">
+                    {selectedEvent.committeeOrBody || "Not specified"}
+                  </div>
+                </div>
+                <div className="ev-modal-field">
+                  <div className="ev-modal-field-label">Location</div>
+                  <div className="ev-modal-field-value">
+                    {selectedEvent.location || "Not specified"}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="ev-modal-field-label" style={{ marginBottom: "6px" }}>
+                  Event Summary &amp; Details
+                </div>
+                <p className="ev-modal-summary">
+                  {selectedEvent.summary || "No additional summary provided."}
+                </p>
+              </div>
+
+              <div className="ev-modal-actions">
+                <div className="ev-toolbar-row">
+                  <button
+                    type="button"
+                    onClick={() => toggleWatch(selectedEvent)}
+                    className={`ev-watch-btn ${
+                      watchList.some(
+                        (w) =>
+                          w.eventId === selectedEvent.id &&
+                          w.watcherName === watcherDisplayName
+                      )
+                        ? "ev-watch-btn-active"
+                        : ""
+                    }`}
+                  >
+                    {watchList.some(
+                      (w) =>
+                        w.eventId === selectedEvent.id &&
+                        w.watcherName === watcherDisplayName
+                    )
+                      ? "Watching"
+                      : "+ Watch Event"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEvent(null)}
+                    className="ev-action-btn"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="ev-toolbar-row">
+                  {selectedEvent.liveStreamUrl && (
+                    <a
+                      href={selectedEvent.liveStreamUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ev-action-btn"
+                    >
+                      Live Stream
+                    </a>
+                  )}
+                  <a
+                    href={selectedEvent.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ev-source-link-btn"
+                  >
+                    Open Source Record
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
       </main>
     </div>

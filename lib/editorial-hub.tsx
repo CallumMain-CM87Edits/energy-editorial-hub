@@ -29,6 +29,16 @@ export interface RadarEventItem {
   isHighAlert?: boolean;
 }
 
+export interface EvArticleSearchItem {
+  url: string;
+  title: string;
+  publishedIso: string;
+  excerpt: string;
+  category?: string;
+  source?: string;
+  thumbnailUrl?: string | null;
+}
+
 export interface PolicyReportItem {
   id: string;
   title: string;
