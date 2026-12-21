@@ -5,15 +5,24 @@ import {
   EditorialHeader,
   PolicyReportItem,
   RadarEventItem,
+  formatReportMonthDay,
   getBeatPillClass,
   useEditorialSession,
 } from "@/lib/editorial-hub";
+
+interface EnergyVoiceArticleItem {
+  title: string;
+  url: string;
+  dateLabel: string;
+  excerpt: string;
+}
 
 export default function SearchPage() {
   const { user } = useEditorialSession();
   const [query, setQuery] = useState<string>("");
   const [aiAssist, setAiAssist] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
+  const [evArticles, setEvArticles] = useState<EnergyVoiceArticleItem[]>([]);
   const [radarMatches, setRadarMatches] = useState<RadarEventItem[]>([]);
   const [reportMatches, setReportMatches] = useState<PolicyReportItem[]>([]);
   const [externalUrl, setExternalUrl] = useState<string>("https://www.energyvoice.com/");
@@ -26,6 +35,7 @@ export default function SearchPage() {
       });
       if (res.ok) {
         const data = await res.json();
+        setEvArticles(Array.isArray(data?.evArticles) ? data.evArticles : []);
         setRadarMatches(Array.isArray(data?.radarMatches) ? data.radarMatches : []);
         setReportMatches(Array.isArray(data?.reportMatches) ? data.reportMatches : []);
         if (data?.externalSearchUrl) setExternalUrl(data.externalSearchUrl);
@@ -39,7 +49,9 @@ export default function SearchPage() {
     const params = new URLSearchParams(window.location.search);
     const initialQ = params.get("q") || "";
     setQuery(initialQ);
-    runSearch(initialQ);
+    if (initialQ) {
+      runSearch(initialQ);
+    }
   }, []);
 
   return (
@@ -47,9 +59,10 @@ export default function SearchPage() {
       <EditorialHeader user={user} />
 
       <main className="ev-dashboard-wrap">
-        <section className="ev-section-panel">
+        {/* Top Element: EnergyVoice.com Search */}
+        <section className="ev-section-panel" aria-label="Search Energy Voice website">
           <div className="ev-section-header">
-            <h1 className="ev-section-title">Archive &amp; Coverage Search</h1>
+            <h1 className="ev-section-title">Search EnergyVoice.com</h1>
             <button
               type="button"
               onClick={() => setAiAssist((v) => !v)}
@@ -70,11 +83,11 @@ export default function SearchPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search tickers (BP, SSE, NSTA, NESO, EPL, CCS, SMR, AR7) or topics..."
+              placeholder="Search EnergyVoice.com coverage (e.g. Cambo, NESO, EPL, ScotWind, BP, SSE)..."
               className="ev-input"
             />
             <button type="submit" className="ev-source-link-btn">
-              Search
+              Search Energy Voice
             </button>
             <a
               href={externalUrl}
@@ -82,44 +95,62 @@ export default function SearchPage() {
               rel="noopener noreferrer"
               className="ev-action-btn"
             >
-              Search on EnergyVoice.com
+              Open on EnergyVoice.com
             </a>
           </form>
         </section>
 
         {loading ? (
-          <div className="ev-empty-box">Searching D1 archive...</div>
+          <div className="ev-empty-box">Searching EnergyVoice.com and Hub archive...</div>
         ) : (
           <>
-            <section className="ev-section-panel">
+            {/* EnergyVoice.com Results First */}
+            <section className="ev-section-panel" aria-label="EnergyVoice.com coverage results">
               <div className="ev-section-header">
-                <h2 className="ev-section-title">Matched Radar Events</h2>
-                <span className="ev-count-pill">{radarMatches.length}</span>
+                <h2 className="ev-section-title">EnergyVoice.com Coverage</h2>
+                <span className="ev-count-pill">{evArticles.length}</span>
               </div>
-              {radarMatches.length === 0 ? (
-                <div className="ev-empty-box">No radar events matched this query.</div>
+              {!query.trim() ? (
+                <div className="ev-empty-box">
+                  Enter a topic, company, or project above to search EnergyVoice.com articles.
+                </div>
+              ) : evArticles.length === 0 ? (
+                <div className="ev-empty-box">
+                  No direct API/RSS matches returned for "{query}". Use{" "}
+                  <a
+                    href={externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "#f04c23", fontWeight: 700 }}
+                  >
+                    Open on EnergyVoice.com
+                  </a>{" "}
+                  to view full site results.
+                </div>
               ) : (
-                <div className="ev-cards-grid-3">
-                  {radarMatches.slice(0, 18).map((ev) => (
-                    <article key={ev.id} className="ev-radar-card">
-                      <div>
+                <div className="ev-report-list">
+                  {evArticles.map((art) => (
+                    <article key={art.url} className="ev-report-row">
+                      <div className="ev-report-row-body">
                         <div className="ev-card-meta">
-                          <span className={getBeatPillClass(ev.category)}>
-                            {ev.category || "Policy & Regulation"}
-                          </span>
-                          <time className="tabular-nums">{ev.dateIso}</time>
+                          <span className="ev-pill">Energy Voice</span>
+                          {art.dateLabel && (
+                            <span className="tabular-nums">{art.dateLabel}</span>
+                          )}
                         </div>
-                        <h3 className="ev-card-title">{ev.title}</h3>
-                        <p className="ev-card-summary">{ev.summary}</p>
+                        <h3 className="ev-card-title">{art.title}</h3>
+                        {art.excerpt && (
+                          <p className="ev-card-summary">{art.excerpt}</p>
+                        )}
                       </div>
-                      <div className="ev-card-actions">
+                      <div className="ev-report-row-action">
                         <a
-                          href={ev.url}
+                          href={art.url}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="ev-source-link-btn"
                         >
-                          Review Source
+                          Read Article
                         </a>
                       </div>
                     </article>
@@ -128,43 +159,87 @@ export default function SearchPage() {
               )}
             </section>
 
-            <section className="ev-section-panel">
-              <div className="ev-section-header">
-                <h2 className="ev-section-title">Matched Reports &amp; Filings</h2>
-                <span className="ev-count-pill">{reportMatches.length}</span>
-              </div>
-              {reportMatches.length === 0 ? (
-                <div className="ev-empty-box">No reports matched this query.</div>
-              ) : (
-                <div className="ev-report-list">
-                  {reportMatches.slice(0, 20).map((rep) => (
-                    <article key={rep.id} className="ev-report-row">
-                      <div className="ev-report-row-body">
-                        <div className="ev-card-meta">
-                          <span className={getBeatPillClass(rep.category)}>
-                            {rep.category || "Policy & Regulation"}
-                          </span>
-                          {rep.docType && <span className="ev-pill">{rep.docType}</span>}
-                          <time className="tabular-nums">{rep.publishedIso}</time>
-                        </div>
-                        <h3 className="ev-card-title">{rep.title}</h3>
-                        <p className="ev-card-summary">{rep.summary}</p>
-                      </div>
-                      <div className="ev-report-row-action">
-                        <a
-                          href={rep.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="ev-source-link-btn"
-                        >
-                          Open Document
-                        </a>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
+            {/* Secondary Hub Archive Matches */}
+            {query.trim() && (
+              <>
+                <section className="ev-section-panel">
+                  <div className="ev-section-header">
+                    <h2 className="ev-section-title">Hub Radar Archive Matches</h2>
+                    <span className="ev-count-pill">{radarMatches.length}</span>
+                  </div>
+                  {radarMatches.length === 0 ? (
+                    <div className="ev-empty-box">No radar events matched "{query}".</div>
+                  ) : (
+                    <div className="ev-cards-grid-3">
+                      {radarMatches.slice(0, 12).map((ev) => (
+                        <article key={ev.id} className="ev-radar-card">
+                          <div>
+                            <div className="ev-card-meta">
+                              <span className={getBeatPillClass(ev.category)}>
+                                {ev.category || "Policy & Regulation"}
+                              </span>
+                              <time className="tabular-nums">{ev.dateIso}</time>
+                            </div>
+                            <h3 className="ev-card-title">{ev.title}</h3>
+                            <p className="ev-card-summary">{ev.summary}</p>
+                          </div>
+                          <div className="ev-card-actions">
+                            <a
+                              href={ev.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="ev-source-link-btn"
+                            >
+                              Review Source
+                            </a>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="ev-section-panel">
+                  <div className="ev-section-header">
+                    <h2 className="ev-section-title">Hub Reports &amp; Filings Matches</h2>
+                    <span className="ev-count-pill">{reportMatches.length}</span>
+                  </div>
+                  {reportMatches.length === 0 ? (
+                    <div className="ev-empty-box">No reports matched "{query}".</div>
+                  ) : (
+                    <div className="ev-report-list">
+                      {reportMatches.slice(0, 15).map((rep) => (
+                        <article key={rep.id} className="ev-report-row">
+                          <div className="ev-report-row-body">
+                            <div className="ev-card-meta">
+                              <span className={getBeatPillClass(rep.category)}>
+                                {rep.category || "Policy & Regulation"}
+                              </span>
+                              {rep.docType && <span className="ev-pill">{rep.docType}</span>}
+                              <time className="tabular-nums">
+                                {formatReportMonthDay(rep.publishedIso)}
+                              </time>
+                            </div>
+                            <h3 className="ev-card-title">{rep.title}</h3>
+                            <p className="ev-card-summary">{rep.summary}</p>
+                          </div>
+                          <div className="ev-report-row-action">
+                            <a
+                              href={rep.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="ev-source-link-btn"
+                            >
+                              Open Document
+                            </a>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
           </>
         )}
       </main>

@@ -28,7 +28,6 @@ interface WatchEntry {
 export default function EditorialDashboardPage() {
   const { user, authChecked } = useEditorialSession();
   const [radarItems, setRadarItems] = useState<RadarEventItem[]>(INITIAL_RADAR_ITEMS);
-  const [reportItems, setReportItems] = useState<PolicyReportItem[]>(INITIAL_REPORT_ITEMS);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,7 +35,6 @@ export default function EditorialDashboardPage() {
   const [selectedBeat, setSelectedBeat] = useState<BeatCategory>("All");
   const [selectedParliament, setSelectedParliament] = useState<string>("ALL");
   const [alertsOnly, setAlertsOnly] = useState<boolean>(false);
-  const [evSiteQuery, setEvSiteQuery] = useState<string>("");
   const [watchList, setWatchList] = useState<WatchEntry[]>([]);
 
   useEffect(() => {
@@ -74,7 +72,6 @@ export default function EditorialDashboardPage() {
         const deduped = deduplicateRadarAndReports(rawRadar, rawReports);
         if (active) {
           setRadarItems(deduped.radar);
-          setReportItems(deduped.reports);
           setError(null);
         }
       } catch (err) {
@@ -136,6 +133,8 @@ export default function EditorialDashboardPage() {
     });
   }, [radarItems, radarSearch, selectedBeat, selectedParliament, alertsOnly]);
 
+  // Keep all events from today in "Today" until midnight UK time (Europe/London),
+  // regardless of morning start time (e.g. 09:30 GMT).
   const buckets = useMemo(() => {
     const todayIso = getLondonTodayIso();
     const tomorrowIso = addDaysIso(todayIso, 1);
@@ -166,6 +165,7 @@ export default function EditorialDashboardPage() {
       }
     }
 
+    today.sort((a, b) => (a.timeLabel || "").localeCompare(b.timeLabel || ""));
     previous.sort((a, b) => b.dateIso.localeCompare(a.dateIso));
     return { today, tomorrow, restOfWeek, nextWeek, previous };
   }, [filteredRadar]);
@@ -381,81 +381,6 @@ export default function EditorialDashboardPage() {
             </section>
           </>
         )}
-
-        <section className="ev-section-panel">
-          <div className="ev-section-header">
-            <h2 className="ev-section-title">Latest Reports &amp; OPRED Filings</h2>
-            <div className="ev-toolbar-row">
-              <span className="ev-count-pill">{reportItems.length}</span>
-              <Link href="/reports" className="ev-source-link-btn">
-                View All Reports
-              </Link>
-            </div>
-          </div>
-
-          {reportItems.length === 0 ? (
-            <div className="ev-empty-box">No policy reports loaded yet.</div>
-          ) : (
-            <div className="ev-report-list">
-              {reportItems.slice(0, 5).map((rep) => {
-                const beat = rep.category || "Policy & Regulation";
-                return (
-                  <article key={rep.id} className="ev-report-row">
-                    <div className="ev-report-row-body">
-                      <div className="ev-card-meta">
-                        <span className={getBeatPillClass(beat)}>{beat}</span>
-                        {rep.docType && <span className="ev-pill">{rep.docType}</span>}
-                        <span>{rep.source}</span>
-                        <time className="tabular-nums">{rep.publishedIso}</time>
-                      </div>
-                      <h3 className="ev-card-title">{rep.title}</h3>
-                      {rep.summary && <p className="ev-card-summary">{rep.summary}</p>}
-                    </div>
-                    <div className="ev-report-row-action">
-                      <a
-                        href={rep.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ev-source-link-btn"
-                      >
-                        Open Document
-                      </a>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="ev-section-panel" aria-label="EnergyVoice coverage search">
-          <div className="ev-section-header">
-            <h2 className="ev-section-title">EnergyVoice.com Coverage Search</h2>
-            <Link href="/search" className="ev-action-btn">
-              Open Full Archive Search
-            </Link>
-          </div>
-          <form
-            action="/search"
-            method="get"
-            className="ev-toolbar-row"
-            onSubmit={(e) => {
-              if (!evSiteQuery.trim()) e.preventDefault();
-            }}
-          >
-            <input
-              type="search"
-              name="q"
-              value={evSiteQuery}
-              onChange={(e) => setEvSiteQuery(e.target.value)}
-              placeholder="Search past Energy Voice coverage and D1 archive (e.g. Cambo, NESO, EPL, ScotWind)..."
-              className="ev-input"
-            />
-            <button type="submit" className="ev-source-link-btn">
-              Search Archive
-            </button>
-          </form>
-        </section>
       </main>
     </div>
   );

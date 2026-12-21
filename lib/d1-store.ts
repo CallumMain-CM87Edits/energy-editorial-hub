@@ -82,6 +82,8 @@ export async function readPolicyReportsFromD1(
       FROM policy_reports
       WHERE COALESCE(is_correspondence, 0) = 0
         AND COALESCE(is_excluded_noise, 0) = 0
+        AND LOWER(COALESCE(title, '')) NOT LIKE '%public notice%'
+        AND LOWER(COALESCE(summary, '')) NOT LIKE '%public notice%'
       ORDER BY published_iso DESC, id DESC
       LIMIT ?`
     )

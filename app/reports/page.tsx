@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BEAT_CATEGORIES,
-  BeatCategory,
   EditorialHeader,
   INITIAL_REPORT_ITEMS,
   PolicyReportItem,
+  SELECTABLE_BEAT_CATEGORIES,
+  formatReportMonthDay,
   getBeatPillClass,
+  getUserStorageKey,
   useEditorialSession,
 } from "@/lib/editorial-hub";
 
@@ -18,9 +19,48 @@ export default function ReportsPage() {
   const [reports, setReports] = useState<PolicyReportItem[]>(INITIAL_REPORT_ITEMS);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<BeatCategory>("All");
+
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState<boolean>(false);
+  const [selectedSource, setSelectedSource] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [page, setPage] = useState<number>(1);
+
+  const [newReportIds, setNewReportIds] = useState<Set<string>>(new Set());
+  const [readReportIds, setReadReportIds] = useState<Set<string>>(new Set());
+
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const userKey = getUserStorageKey(user);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
+        setCategoryMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  // Load per-user read report IDs
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(`ev_reports_read_${userKey}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setReadReportIds(new Set(parsed.map(String)));
+          return;
+        }
+      }
+      setReadReportIds(new Set());
+    } catch {
+      setReadReportIds(new Set());
+    }
+  }, [userKey]);
 
   useEffect(() => {
     let active = true;
@@ -32,12 +72,41 @@ export default function ReportsPage() {
           throw new Error(`Failed to fetch reports (${res.status})`);
         }
         const data = await res.json();
-        const items: PolicyReportItem[] = Array.isArray(data?.items)
+        const rawItems: PolicyReportItem[] = Array.isArray(data?.items)
           ? data.items
           : [];
+        // Exclude OPRED public notices on client as a second safeguard
+        const items = rawItems.filter(
+          (rep) =>
+            !/public\s+notices?/i.test(`${rep.title || ""} ${rep.summary || ""}`)
+        );
+
         if (active) {
           setReports(items);
           setError(null);
+
+          // Highlight reports that are unseen by this user on first load of this screen
+          try {
+            const seenStorageKey = `ev_reports_seen_${userKey}`;
+            const rawSeen = window.localStorage.getItem(seenStorageKey);
+            const seenSet = new Set<string>(
+              rawSeen ? (JSON.parse(rawSeen) as string[]) : []
+            );
+            const freshIds = new Set<string>();
+            for (const rep of items) {
+              if (rep.id && !seenSet.has(rep.id)) {
+                freshIds.add(rep.id);
+                seenSet.add(rep.id);
+              }
+            }
+            setNewReportIds(freshIds);
+            window.localStorage.setItem(
+              seenStorageKey,
+              JSON.stringify(Array.from(seenSet))
+            );
+          } catch {
+            // Ignore storage errors
+          }
         }
       } catch (err) {
         if (active) {
@@ -51,12 +120,30 @@ export default function ReportsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [userKey]);
+
+  const markReportAsRead = (reportId: string) => {
+    if (!reportId) return;
+    setReadReportIds((prev) => {
+      if (prev.has(reportId)) return prev;
+      const next = new Set(prev);
+      next.add(reportId);
+      try {
+        window.localStorage.setItem(
+          `ev_reports_read_${userKey}`,
+          JSON.stringify(Array.from(next))
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: reports.length };
-    for (const cat of BEAT_CATEGORIES) {
-      if (cat !== "All") counts[cat] = 0;
+    const counts: Record<string, number> = {};
+    for (const cat of SELECTABLE_BEAT_CATEGORIES) {
+      counts[cat] = 0;
     }
     for (const item of reports) {
       const cat = item.category || "Policy & Regulation";
@@ -65,11 +152,25 @@ export default function ReportsPage() {
     return counts;
   }, [reports]);
 
+  const availableSources = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of reports) {
+      if (item.source) set.add(item.source);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [reports]);
+
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return reports.filter((item) => {
       const itemCat = item.category || "Policy & Regulation";
-      if (selectedCategory !== "All" && itemCat !== selectedCategory) {
+      if (
+        selectedCategories.length > 0 &&
+        !selectedCategories.includes(itemCat)
+      ) {
+        return false;
+      }
+      if (selectedSource !== "ALL" && (item.source || "") !== selectedSource) {
         return false;
       }
       if (!q) return true;
@@ -78,7 +179,7 @@ export default function ReportsPage() {
       } ${itemCat}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [reports, selectedCategory, searchQuery]);
+  }, [reports, selectedCategories, selectedSource, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredReports.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -87,10 +188,19 @@ export default function ReportsPage() {
     return filteredReports.slice(start, start + PAGE_SIZE);
   }, [filteredReports, currentPage]);
 
-  const handleSelectCategory = (cat: BeatCategory) => {
-    setSelectedCategory(cat);
+  const toggleCategory = (cat: string) => {
+    setSelectedCategories((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
     setPage(1);
   };
+
+  const categoryButtonLabel =
+    selectedCategories.length === 0
+      ? "Categories: All"
+      : selectedCategories.length === 1
+        ? `Category: ${selectedCategories[0]}`
+        : `Categories (${selectedCategories.length} selected)`;
 
   return (
     <div>
@@ -103,31 +213,83 @@ export default function ReportsPage() {
             <span className="ev-count-pill">{filteredReports.length} documents</span>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Filter reports by energy beat category"
-            className="ev-beat-tabs"
-          >
-            {BEAT_CATEGORIES.map((cat) => {
-              const isActive = selectedCategory === cat;
-              const count = categoryCounts[cat] ?? 0;
-              return (
-                <button
-                  key={cat}
-                  role="tab"
-                  type="button"
-                  aria-selected={isActive}
-                  onClick={() => handleSelectCategory(cat)}
-                  className={`ev-beat-tab ${isActive ? "is-active" : ""}`}
-                >
-                  <span>{cat}</span>
-                  <span className="ev-beat-tab-count">{count}</span>
-                </button>
-              );
-            })}
-          </div>
+          <div className="ev-toolbar-row">
+            {/* Multi-select Checkbox Dropdown for Beat Categories */}
+            <div className="ev-dropdown-wrap" ref={dropdownRef}>
+              <button
+                type="button"
+                aria-expanded={categoryMenuOpen}
+                aria-haspopup="listbox"
+                onClick={() => setCategoryMenuOpen((open) => !open)}
+                className={`ev-dropdown-trigger ${
+                  selectedCategories.length > 0 ? "is-filtered" : ""
+                }`}
+              >
+                <span>{categoryButtonLabel}</span>
+                <span aria-hidden="true">{categoryMenuOpen ? "▲" : "▼"}</span>
+              </button>
 
-          <div className="ev-toolbar-row" style={{ marginTop: "12px" }}>
+              {categoryMenuOpen && (
+                <div
+                  className="ev-dropdown-menu"
+                  role="listbox"
+                  aria-label="Filter by beat categories"
+                >
+                  <div className="ev-dropdown-header">
+                    <span>Filter by Beat</span>
+                    {selectedCategories.length > 0 && (
+                      <button
+                        type="button"
+                        className="ev-dropdown-clear"
+                        onClick={() => {
+                          setSelectedCategories([]);
+                          setPage(1);
+                        }}
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
+                  {SELECTABLE_BEAT_CATEGORIES.map((cat) => {
+                    const checked = selectedCategories.includes(cat);
+                    return (
+                      <label key={cat} className="ev-checkbox-option">
+                        <span className="ev-checkbox-label-left">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleCategory(cat)}
+                          />
+                          <span>{cat}</span>
+                        </span>
+                        <span className="ev-pill tabular-nums">
+                          {categoryCounts[cat] ?? 0}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Filter by Source */}
+            <select
+              aria-label="Filter reports by source"
+              value={selectedSource}
+              onChange={(e) => {
+                setSelectedSource(e.target.value);
+                setPage(1);
+              }}
+              className="ev-select"
+            >
+              <option value="ALL">All Sources ({availableSources.length})</option>
+              {availableSources.map((src) => (
+                <option key={src} value={src}>
+                  {src}
+                </option>
+              ))}
+            </select>
+
             <input
               type="search"
               value={searchQuery}
@@ -147,21 +309,33 @@ export default function ReportsPage() {
           <div className="ev-error-box">{error}</div>
         ) : paginatedReports.length === 0 ? (
           <div className="ev-empty-box">
-            No reports match <strong>{selectedCategory}</strong>
+            No reports match your selected filters
             {searchQuery ? ` for "${searchQuery}"` : ""}.
           </div>
         ) : (
           <div className="ev-report-list">
             {paginatedReports.map((rep) => {
               const cat = rep.category || "Policy & Regulation";
+              const isNew = newReportIds.has(rep.id);
+              const isRead = readReportIds.has(rep.id);
+
               return (
-                <article key={rep.id} className="ev-report-row">
+                <article
+                  key={rep.id}
+                  className={`ev-report-row ${isNew ? "ev-report-row-new" : ""} ${
+                    isRead ? "ev-report-row-read" : ""
+                  }`}
+                >
                   <div className="ev-report-row-body">
                     <div className="ev-card-meta">
+                      {isNew && <span className="ev-pill-new">New</span>}
+                      {isRead && <span className="ev-pill-read">Read</span>}
                       <span className={getBeatPillClass(cat)}>{cat}</span>
                       {rep.docType && <span className="ev-pill">{rep.docType}</span>}
                       <span>{rep.source}</span>
-                      <time className="tabular-nums">{rep.publishedIso}</time>
+                      <time className="tabular-nums">
+                        {formatReportMonthDay(rep.publishedIso)}
+                      </time>
                     </div>
 
                     <h2 className="ev-card-title">{rep.title}</h2>
@@ -173,9 +347,10 @@ export default function ReportsPage() {
                       href={rep.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => markReportAsRead(rep.id)}
                       className="ev-source-link-btn"
                     >
-                      Open Document
+                      {isRead ? "Open Again" : "Open Document"}
                     </a>
                   </div>
                 </article>

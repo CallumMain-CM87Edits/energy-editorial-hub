@@ -56,6 +56,15 @@ export const BEAT_CATEGORIES = [
   "Policy & Regulation",
 ] as const;
 
+export const SELECTABLE_BEAT_CATEGORIES = [
+  "Oil & Gas",
+  "Offshore Wind & Renewables",
+  "Hydrogen & CCUS",
+  "Grid & Power",
+  "Nuclear",
+  "Policy & Regulation",
+] as const;
+
 export type BeatCategory = (typeof BEAT_CATEGORIES)[number];
 
 export const BEAT_PILL_CLASS: Record<string, string> = {
@@ -109,7 +118,7 @@ const ENERGY_CRITERIA_TERMS = [
 export function matchesEnergyCriteria(text: string): boolean {
   const hay = String(text || "").toLowerCase();
   if (
-    /policing|chief constable|constable|primodos|windsor framework|gulf of mexico|low-energy computing/i.test(
+    /policing|chief constable|constable|primodos|windsor framework|gulf of mexico|low-energy computing|public notices?/i.test(
       hay
     )
   ) {
@@ -124,6 +133,11 @@ export function normalizeUserRole(user: EditorialUser | null | undefined): strin
 
 export function isAdminRole(user: EditorialUser | null | undefined): boolean {
   return normalizeUserRole(user) === "ADMIN";
+}
+
+export function getUserStorageKey(user: EditorialUser | null | undefined): string {
+  const raw = user?.id || user?.email || user?.name || "guest";
+  return String(raw).trim().toLowerCase().replace(/[^a-z0-9@._-]+/g, "_");
 }
 
 export function getLondonTodayIso(): string {
@@ -159,6 +173,22 @@ export function formatReadableDate(iso: string): string {
     weekday: "short",
     day: "numeric",
     month: "short",
+  }).format(dt);
+}
+
+// Clear month + day format for Reports (e.g., "December 21")
+export function formatReportMonthDay(iso: string): string {
+  if (!iso) return "";
+  const clean = iso.slice(0, 10);
+  const dt = new Date(`${clean}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return iso;
+  const currentYear = getLondonTodayIso().slice(0, 4);
+  const itemYear = clean.slice(0, 4);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/London",
+    month: "long",
+    day: "numeric",
+    ...(itemYear !== currentYear ? { year: "numeric" } : {}),
   }).format(dt);
 }
 

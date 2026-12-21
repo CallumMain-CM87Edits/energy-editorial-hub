@@ -32,26 +32,115 @@ function tokenizeSearchQuery(raw: string): string[] {
     .filter((t) => t.length >= 3 || SHORT_INDUSTRY_TERMS.has(t));
 }
 
+export interface EnergyVoiceArticleItem {
+  title: string;
+  url: string;
+  dateLabel: string;
+  excerpt: string;
+}
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/<!\[CDATA\[|\]\]>/g, "")
+    .replace(/&#8217;|&#8216;|&#x2019;|&#x2018;/g, "'")
+    .replace(/&#8220;|&#8221;|&#x201c;|&#x201d;/g, '"')
+    .replace(/&#8211;|&#8213;|&#x2014;|&ndash;|&mdash;/g, "-")
+    .replace(/&#038;|&amp;/g, "&")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function searchEnergyVoiceLive(q: string): Promise<EnergyVoiceArticleItem[]> {
+  if (!q) return [];
+  const results: EnergyVoiceArticleItem[] = [];
+  const seen = new Set<string>();
+
+  // 1. Try WordPress REST Search API
+  try {
+    const wpRes = await fetch(
+      `https://www.energyvoice.com/wp-json/wp/v2/search?search=${encodeURIComponent(q)}&per_page=12`,
+      {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
+        },
+      }
+    );
+    if (wpRes.ok) {
+      const data = await wpRes.json();
+      if (Array.isArray(data)) {
+        for (const row of data) {
+          const title = decodeXmlEntities(String(row?.title || ""));
+          const url = String(row?.url || "").trim();
+          if (!title || !url || seen.has(url)) continue;
+          seen.add(url);
+          results.push({
+            title,
+            url,
+            dateLabel: String(row?.subtype || "Article"),
+            excerpt: "",
+          });
+        }
+      }
+    }
+  } catch {
+    // Fallback to RSS feed below
+  }
+
+  // 2. Fallback / supplement via WordPress RSS search feed
+  if (results.length < 6) {
+    try {
+      const rssRes = await fetch(
+        `https://www.energyvoice.com/feed/?s=${encodeURIComponent(q)}`,
+        {
+          headers: {
+            Accept: "application/rss+xml, application/xml, text/xml, */*",
+            "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
+          },
+        }
+      );
+      if (rssRes.ok) {
+        const xml = await rssRes.text();
+        const items = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/g)).slice(0, 12);
+        for (const m of items) {
+          const block = m[1] || "";
+          const title = decodeXmlEntities(block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || "");
+          const url = decodeXmlEntities(block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || "");
+          const pubDate = decodeXmlEntities(block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || "");
+          const desc = decodeXmlEntities(block.match(/<description>([\s\S]*?)<\/description>/)?.[1] || "");
+          if (!title || !url || seen.has(url)) continue;
+          seen.add(url);
+          results.push({
+            title,
+            url,
+            dateLabel: pubDate ? pubDate.slice(0, 16) : "Energy Voice",
+            excerpt: desc.slice(0, 180),
+          });
+        }
+      }
+    } catch {
+      // Return whatever we gathered plus direct site search URL
+    }
+  }
+
+  return results;
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q") || "").trim();
   const tokens = tokenizeSearchQuery(q);
+  const externalSearchUrl = q
+    ? `https://www.energyvoice.com/?s=${encodeURIComponent(q)}`
+    : "https://www.energyvoice.com/";
 
   try {
     const db = getD1Binding();
-    if (!db) {
-      return NextResponse.json({
-        query: q,
-        tokens,
-        radarMatches: [],
-        reportMatches: [],
-        externalSearchUrl: `https://www.energyvoice.com/?s=${encodeURIComponent(q)}`,
-      });
-    }
-
-    const [radar, reports] = await Promise.all([
-      readRadarEventsFromD1(db, 250),
-      readPolicyReportsFromD1(db, 250),
+    const [evArticles, radar, reports] = await Promise.all([
+      searchEnergyVoiceLive(q),
+      db ? readRadarEventsFromD1(db, 250) : Promise.resolve([]),
+      db ? readPolicyReportsFromD1(db, 250) : Promise.resolve([]),
     ]);
 
     const matchRecord = (haystack: string) => {
@@ -79,16 +168,19 @@ export async function GET(request: Request) {
     return NextResponse.json({
       query: q,
       tokens,
+      evArticles,
       radarMatches,
       reportMatches,
-      externalSearchUrl: `https://www.energyvoice.com/?s=${encodeURIComponent(q)}`,
+      externalSearchUrl,
     });
   } catch (err) {
     return NextResponse.json(
       {
         error: err instanceof Error ? err.message : "Search failed.",
+        evArticles: [],
         radarMatches: [],
         reportMatches: [],
+        externalSearchUrl,
       },
       { status: 500 }
     );
