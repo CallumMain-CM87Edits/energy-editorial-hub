@@ -33,6 +33,7 @@ export interface EvArticleSearchItem {
   url: string;
   title: string;
   publishedIso: string;
+  publishedAt?: string | null;
   excerpt: string;
   category?: string;
   source?: string;
@@ -141,7 +142,7 @@ const ENERGY_CRITERIA_TERMS = [
 export function matchesEnergyCriteria(text: string): boolean {
   const hay = String(text || "").toLowerCase();
   if (
-    /policing|chief constable|constable|primodos|windsor framework|gulf of mexico|low-energy computing|public notices?/i.test(
+    /policing|police scotland|scottish police|chief constable|constable|primodos|windsor framework|gulf of mexico|low-energy computing|public notices?|heat pumps?|price cap|energy bills?|smart meters?|fuel poverty|warm home/i.test(
       hay
     )
   ) {
@@ -199,7 +200,6 @@ export function formatReadableDate(iso: string): string {
   }).format(dt);
 }
 
-// Clear month + day format for Reports (e.g., "December 21")
 export function formatReportMonthDay(iso: string): string {
   if (!iso) return "";
   const clean = iso.slice(0, 10);
@@ -213,6 +213,26 @@ export function formatReportMonthDay(iso: string): string {
     day: "numeric",
     ...(itemYear !== currentYear ? { year: "numeric" } : {}),
   }).format(dt);
+}
+
+export function formatArticlePublishedLabel(
+  publishedAt?: string | null,
+  publishedIso?: string | null
+): string {
+  const raw = String(publishedAt || "").trim();
+  if (raw && /T\d{2}:\d{2}/.test(raw)) {
+    const dt = new Date(raw);
+    if (!Number.isNaN(dt.getTime())) {
+      const dateLabel = formatReportMonthDay(raw.slice(0, 10));
+      const timeLabel = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/London",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(dt);
+      return `${dateLabel} · ${timeLabel} GMT`;
+    }
+  }
+  return formatReportMonthDay(publishedIso || raw || "");
 }
 
 export function deduplicateRadarAndReports(
@@ -427,7 +447,6 @@ export function EditorialHeader({ user }: { user: EditorialUser | null }) {
     </header>
   );
 }
-
 
 export function buildSearchHref(opts: {
   q?: string;
