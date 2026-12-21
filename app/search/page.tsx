@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ArchiveResultItem,
   EditorialHeader,
   EvArticleSearchItem,
   PolicyReportItem,
@@ -26,30 +27,85 @@ export default function SearchPage() {
   const [query, setQuery] = useState<string>("");
   const [authorFilter, setAuthorFilter] = useState<string>("");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+  const [beforeDate, setBeforeDate] = useState<string>("2025-12-21");
+  const [archiveFromDate, setArchiveFromDate] = useState<string>("2023-01-01");
   const [aiAssist, setAiAssist] = useState<boolean>(false);
+
   const [loading, setLoading] = useState<boolean>(false);
+  const [olderLoading, setOlderLoading] = useState<boolean>(false);
+  const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
+
+  const [hasSearched, setHasSearched] = useState<boolean>(false);
   const [evSource, setEvSource] = useState<string>("d1");
   const [evArticles, setEvArticles] = useState<EvArticleSearchItem[]>([]);
+  const [olderEvArticles, setOlderEvArticles] = useState<EvArticleSearchItem[]>([]);
   const [radarMatches, setRadarMatches] = useState<RadarEventItem[]>([]);
   const [reportMatches, setReportMatches] = useState<PolicyReportItem[]>([]);
+  const [externalArchiveMatches, setExternalArchiveMatches] = useState<ArchiveResultItem[]>([]);
   const [externalUrl, setExternalUrl] = useState<string>("https://www.energyvoice.com/");
 
-  const runSearch = async (term: string) => {
-    setLoading(true);
+  const hasActiveSearch =
+    hasSearched ||
+    query.trim().length > 0 ||
+    authorFilter.trim().length > 0 ||
+    categoryFilter !== "ALL";
+
+  const runSearch = async (
+    term: string,
+    opts?: { includeOlder?: boolean; includeArchive?: boolean }
+  ) => {
+    const active =
+      term.trim().length > 0 ||
+      authorFilter.trim().length > 0 ||
+      categoryFilter !== "ALL";
+    setHasSearched(active);
+
+    if (opts?.includeOlder) setOlderLoading(true);
+    else if (opts?.includeArchive) setArchiveLoading(true);
+    else setLoading(true);
+
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(term)}`, {
+      const params = new URLSearchParams({
+        q: term,
+        author: authorFilter,
+        category: categoryFilter,
+      });
+      if (opts?.includeOlder) {
+        params.set("includeOlder", "1");
+        if (beforeDate) params.set("before", beforeDate);
+      }
+      if (opts?.includeArchive) {
+        params.set("includeArchive", "1");
+        if (archiveFromDate) params.set("fromDate", archiveFromDate);
+      }
+
+      const res = await fetch(`/api/search?${params.toString()}`, {
         cache: "no-store",
       });
       if (res.ok) {
         const data = await res.json();
         setEvSource(String(data?.evSource || "d1"));
         setEvArticles(Array.isArray(data?.evArticles) ? data.evArticles : []);
+        if (opts?.includeOlder || Array.isArray(data?.olderEvArticles)) {
+          setOlderEvArticles(
+            Array.isArray(data?.olderEvArticles) ? data.olderEvArticles : []
+          );
+        }
         setRadarMatches(Array.isArray(data?.radarMatches) ? data.radarMatches : []);
         setReportMatches(Array.isArray(data?.reportMatches) ? data.reportMatches : []);
+        if (opts?.includeArchive || Array.isArray(data?.externalArchiveMatches)) {
+          setExternalArchiveMatches(
+            Array.isArray(data?.externalArchiveMatches)
+              ? data.externalArchiveMatches
+              : []
+          );
+        }
         if (data?.externalSearchUrl) setExternalUrl(data.externalSearchUrl);
       }
     } finally {
       setLoading(false);
+      setOlderLoading(false);
+      setArchiveLoading(false);
     }
   };
 
@@ -59,16 +115,31 @@ export default function SearchPage() {
     const initialAuthor = params.get("author") || "";
     setQuery(initialQ);
     setAuthorFilter(initialAuthor);
-    runSearch(initialQ);
+    if (initialQ || initialAuthor) {
+      setHasSearched(true);
+      runSearch(initialQ);
+    } else {
+      // Load EV coverage preview only; keep Radar & Reports empty until searched
+      fetch("/api/search?q=", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data) return;
+          setEvSource(String(data?.evSource || "d1"));
+          setEvArticles(Array.isArray(data?.evArticles) ? data.evArticles : []);
+          setRadarMatches([]);
+          setReportMatches([]);
+        })
+        .catch(() => {});
+    }
   }, []);
 
   const availableCategories = useMemo(() => {
     const s = new Set<string>();
-    for (const art of evArticles) {
+    for (const art of [...evArticles, ...olderEvArticles]) {
       if (art.category) s.add(art.category);
     }
     return Array.from(s).sort((a, b) => a.localeCompare(b));
-  }, [evArticles]);
+  }, [evArticles, olderEvArticles]);
 
   const filteredEvArticles = useMemo(() => {
     const authorQ = authorFilter.trim().toLowerCase();
@@ -86,7 +157,7 @@ export default function SearchPage() {
       <EditorialHeader user={user} />
 
       <main className="ev-dashboard-wrap">
-        {/* Top Element: EnergyVoice.com Search */}
+        {/* Top Element: Search Controls */}
         <section className="ev-section-panel" aria-label="Search Energy Voice archive">
           <div className="ev-section-header">
             <h1 className="ev-section-title">Search EnergyVoice.com &amp; Hub Archive</h1>
@@ -148,23 +219,63 @@ export default function SearchPage() {
               Open on EnergyVoice.com
             </a>
           </form>
+
+          {/* Historical / Beyond-12m Search Controls (Approaches 1 & 4) */}
+          <div className="ev-toolbar-row" style={{ marginTop: "12px" }}>
+            <label className="ev-card-meta" style={{ gap: "6px" }}>
+              <span>EV older than:</span>
+              <input
+                type="date"
+                value={beforeDate}
+                onChange={(e) => setBeforeDate(e.target.value)}
+                className="ev-select"
+                style={{ minHeight: "34px", padding: "4px 8px" }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!query.trim() || olderLoading}
+              onClick={() => runSearch(query, { includeOlder: true })}
+              className="ev-watch-btn"
+            >
+              {olderLoading ? "Searching WP Archive..." : "Search Older EV Archive (>12m)"}
+            </button>
+
+            <label className="ev-card-meta" style={{ gap: "6px" }}>
+              <span>Gov/Parl from:</span>
+              <input
+                type="date"
+                value={archiveFromDate}
+                onChange={(e) => setArchiveFromDate(e.target.value)}
+                className="ev-select"
+                style={{ minHeight: "34px", padding: "4px 8px" }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!query.trim() || archiveLoading}
+              onClick={() => runSearch(query, { includeArchive: true })}
+              className="ev-watch-btn"
+            >
+              {archiveLoading ? "Searching Gov/Parl..." : "Search Gov & Parliament Archive"}
+            </button>
+          </div>
         </section>
 
         {loading ? (
           <div className="ev-empty-box">Searching D1 archive...</div>
         ) : (
           <>
-            {/* Block 1: EnergyVoice.com Coverage */}
+            {/* Block 1: EnergyVoice.com Coverage (D1 12m slice) */}
             <section className="ev-section-panel" aria-label="EnergyVoice.com coverage results">
               <div className="ev-section-header">
-                <h2 className="ev-section-title">EnergyVoice.com Coverage</h2>
+                <h2 className="ev-section-title">EnergyVoice.com Coverage (D1 Archive)</h2>
                 <span className="ev-count-pill">{filteredEvArticles.length}</span>
               </div>
               {filteredEvArticles.length === 0 ? (
                 <div className="ev-empty-box">
-                  No Energy Voice articles matched
-                  {query.trim() ? ` "${query}"` : ""}
-                  {authorFilter.trim() ? ` by author "${authorFilter}"` : ""}.
+                  No Energy Voice articles matched in D1
+                  {query.trim() ? ` for "${query}"` : ""}.
                 </div>
               ) : (
                 <div className="ev-coverage-grid">
@@ -234,13 +345,91 @@ export default function SearchPage() {
               )}
             </section>
 
-            {/* Block 2: Radar Events */}
+            {/* Optional Older EV Archive Results (Approach 1) */}
+            {olderEvArticles.length > 0 && (
+              <section className="ev-section-panel" aria-label="Older Energy Voice archive">
+                <div className="ev-section-header">
+                  <h2 className="ev-section-title">
+                    Older EnergyVoice.com Results (Live WP Archive)
+                  </h2>
+                  <span className="ev-count-pill">{olderEvArticles.length}</span>
+                </div>
+                <div className="ev-coverage-grid">
+                  {olderEvArticles.map((art) => (
+                    <article key={art.url} className="ev-coverage-card">
+                      <div className="ev-coverage-thumb-wrap">
+                        {isSafeHttpsUrl(art.thumbnailUrl) ? (
+                          <img
+                            src={art.thumbnailUrl || ""}
+                            alt={art.title}
+                            loading="lazy"
+                            className="ev-coverage-thumb"
+                          />
+                        ) : (
+                          <span className="ev-coverage-thumb-fallback">EV</span>
+                        )}
+                      </div>
+                      <div className="ev-coverage-body">
+                        <div>
+                          <div className="ev-card-meta">
+                            <span className="ev-pill">{art.source || "Archive"}</span>
+                            {art.category && (
+                              <span className={getBeatPillClass(art.category)}>
+                                {art.category}
+                              </span>
+                            )}
+                            {art.publishedIso && (
+                              <time className="tabular-nums">{art.publishedIso}</time>
+                            )}
+                          </div>
+                          <h3 className="ev-coverage-title">
+                            <a
+                              href={isSafeHttpsUrl(art.url) ? art.url : externalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {art.title}
+                            </a>
+                          </h3>
+                          {art.authorName && (
+                            <div className="ev-card-meta" style={{ marginTop: "4px" }}>
+                              <span>By {art.authorName}</span>
+                            </div>
+                          )}
+                          {art.excerpt && (
+                            <p className="ev-coverage-excerpt">{art.excerpt}</p>
+                          )}
+                        </div>
+                        <div className="ev-coverage-footer">
+                          <a
+                            href={isSafeHttpsUrl(art.url) ? art.url : externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ev-source-link-btn"
+                          >
+                            Read Article
+                          </a>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Block 2: Radar Events (Empty until a search/filter is carried out) */}
             <section className="ev-section-panel">
               <div className="ev-section-header">
                 <h2 className="ev-section-title">Radar Events</h2>
-                <span className="ev-count-pill">{radarMatches.length}</span>
+                <span className="ev-count-pill">
+                  {hasActiveSearch ? radarMatches.length : 0}
+                </span>
               </div>
-              {radarMatches.length === 0 ? (
+              {!hasActiveSearch ? (
+                <div className="ev-empty-box">
+                  Enter a search term or filter above to query Radar Events.
+                </div>
+              ) : radarMatches.length === 0 ? (
                 <div className="ev-empty-box">No radar events matched.</div>
               ) : (
                 <div className="ev-cards-grid-3">
@@ -272,13 +461,19 @@ export default function SearchPage() {
               )}
             </section>
 
-            {/* Block 3: Reports & Filings */}
+            {/* Block 3: Reports & Filings (Empty until a search/filter is carried out) */}
             <section className="ev-section-panel">
               <div className="ev-section-header">
                 <h2 className="ev-section-title">Reports &amp; Filings</h2>
-                <span className="ev-count-pill">{reportMatches.length}</span>
+                <span className="ev-count-pill">
+                  {hasActiveSearch ? reportMatches.length : 0}
+                </span>
               </div>
-              {reportMatches.length === 0 ? (
+              {!hasActiveSearch ? (
+                <div className="ev-empty-box">
+                  Enter a search term or filter above to query Reports &amp; Filings.
+                </div>
+              ) : reportMatches.length === 0 ? (
                 <div className="ev-empty-box">No reports matched.</div>
               ) : (
                 <div className="ev-report-list">
@@ -312,6 +507,45 @@ export default function SearchPage() {
                 </div>
               )}
             </section>
+
+            {/* Optional Historical Gov & Parliament Archive Results (Approach 4) */}
+            {externalArchiveMatches.length > 0 && (
+              <section className="ev-section-panel" aria-label="Historical Gov and Parliament archive">
+                <div className="ev-section-header">
+                  <h2 className="ev-section-title">
+                    Historical Gov &amp; Parliament Archive
+                  </h2>
+                  <span className="ev-count-pill">{externalArchiveMatches.length}</span>
+                </div>
+                <div className="ev-report-list">
+                  {externalArchiveMatches.map((item) => (
+                    <article key={item.id} className="ev-report-row">
+                      <div className="ev-report-row-body">
+                        <div className="ev-card-meta">
+                          <span className="ev-pill">{item.source}</span>
+                          {item.docType && <span className="ev-pill">{item.docType}</span>}
+                          {item.publishedIso && (
+                            <time className="tabular-nums">{item.publishedIso}</time>
+                          )}
+                        </div>
+                        <h3 className="ev-card-title">{item.title}</h3>
+                        <p className="ev-card-summary">{item.summary}</p>
+                      </div>
+                      <div className="ev-report-row-action">
+                        <a
+                          href={isSafeHttpsUrl(item.url) ? item.url : externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ev-source-link-btn"
+                        >
+                          Open Record
+                        </a>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         )}
       </main>

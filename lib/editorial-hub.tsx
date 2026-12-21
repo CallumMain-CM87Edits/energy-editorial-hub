@@ -40,6 +40,18 @@ export interface EvArticleSearchItem {
   thumbnailUrl?: string | null;
 }
 
+export interface ArchiveResultItem {
+  id: string;
+  title: string;
+  source: string;
+  kind: "radar" | "report";
+  category?: string;
+  publishedIso: string;
+  summary: string;
+  url: string;
+  docType?: string;
+}
+
 export interface PolicyReportItem {
   id: string;
   title: string;
