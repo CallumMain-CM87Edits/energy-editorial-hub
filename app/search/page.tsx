@@ -36,6 +36,8 @@ export default function SearchPage() {
   const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
 
   const [hasSearched, setHasSearched] = useState<boolean>(false);
+  const PAGE_SIZE = 20;
+  const [evPage, setEvPage] = useState<number>(1);
   const [evSource, setEvSource] = useState<string>("d1");
   const [evArticles, setEvArticles] = useState<EvArticleSearchItem[]>([]);
   const [olderEvArticles, setOlderEvArticles] = useState<EvArticleSearchItem[]>([]);
@@ -84,6 +86,7 @@ export default function SearchPage() {
       });
       if (res.ok) {
         const data = await res.json();
+        setEvPage(1);
         setEvSource(String(data?.evSource || "d1"));
         setEvArticles(Array.isArray(data?.evArticles) ? data.evArticles : []);
         if (opts?.includeOlder || Array.isArray(data?.olderEvArticles)) {
@@ -141,16 +144,30 @@ export default function SearchPage() {
     return Array.from(s).sort((a, b) => a.localeCompare(b));
   }, [evArticles, olderEvArticles]);
 
+  const totalEvPages = useMemo(() => {
+    const count = evArticles.filter((art) => {
+      if (categoryFilter !== "ALL" && (art.category || "") !== categoryFilter) return false;
+      const authorQ = authorFilter.trim().toLowerCase();
+      if (!authorQ) return true;
+      return String(art.authorName || "").toLowerCase().includes(authorQ);
+    }).length;
+    return Math.max(1, Math.ceil(count / PAGE_SIZE));
+  }, [evArticles, authorFilter, categoryFilter]);
+
+  const currentEvPage = Math.min(evPage, totalEvPages);
+
   const filteredEvArticles = useMemo(() => {
     const authorQ = authorFilter.trim().toLowerCase();
-    return evArticles.filter((art) => {
+    const matched = evArticles.filter((art) => {
       if (categoryFilter !== "ALL" && (art.category || "") !== categoryFilter) {
         return false;
       }
       if (!authorQ) return true;
       return String(art.authorName || "").toLowerCase().includes(authorQ);
     });
-  }, [evArticles, authorFilter, categoryFilter]);
+    const start = (currentEvPage - 1) * PAGE_SIZE;
+    return matched.slice(start, start + PAGE_SIZE);
+  }, [evArticles, authorFilter, categoryFilter, currentEvPage]);
 
   return (
     <div>
@@ -190,14 +207,14 @@ export default function SearchPage() {
             <input
               type="search"
               value={authorFilter}
-              onChange={(e) => setAuthorFilter(e.target.value)}
+              onChange={(e) => { setAuthorFilter(e.target.value); setEvPage(1); }}
               placeholder="Filter by author (e.g. Erikka Askeland, Ryan Duff)..."
               className="ev-input"
             />
             <select
               aria-label="Filter Energy Voice coverage by category"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => { setCategoryFilter(e.target.value); setEvPage(1); }}
               className="ev-select"
             >
               <option value="ALL">All EV Categories ({availableCategories.length})</option>
@@ -341,6 +358,32 @@ export default function SearchPage() {
                       </div>
                     </article>
                   ))}
+                </div>
+              )}
+
+              {evArticles.length > PAGE_SIZE && (
+                <div className="ev-pagination-bar">
+                  <span>
+                    Page {currentEvPage} of {totalEvPages} (20 per page)
+                  </span>
+                  <div className="ev-pagination-controls">
+                    <button
+                      type="button"
+                      disabled={currentEvPage <= 1}
+                      onClick={() => setEvPage((p) => Math.max(1, p - 1))}
+                      className="ev-action-btn"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentEvPage >= totalEvPages}
+                      onClick={() => setEvPage((p) => Math.min(totalEvPages, p + 1))}
+                      className="ev-action-btn"
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
               )}
             </section>

@@ -1,12 +1,12 @@
-# Energy Editorial Hub (v28)
+# Energy Editorial Hub (v29 — OpenNext + Patched Dependencies)
 
-Next.js App Router (Edge) frontend for Cloudflare Pages (`editorial.evbooking.link`), backed by shared Cloudflare D1 (`DB`).
+Next.js App Router frontend configured for Cloudflare Workers via OpenNext (`@opennextjs/cloudflare`), backed by shared Cloudflare D1 (`DB`).
 
-## What Changed in v28
-- **Idle Radar & Reports on initial `/search` load:** Radar Events and Reports & Filings default to empty (`0` results) until a search query, author filter, or category filter is run, reducing unnecessary D1 reads.
-- **Older Energy Voice Archive (Approach 1):** Added an opt-in **Search Older EV Archive (>12m)** button and `before` date selector calling WordPress REST (`/wp-json/wp/v2/posts` with `/wp-json/wp/v2/search` fallback) under a timeout guard.
-- **Historical Gov & Parliament Archive (Approach 4):** Added an opt-in **Search Gov & Parliament Archive** button and `fromDate` selector querying UK Parliament Committees API and GOV.UK Search API on demand.
-- **Preserved from v27:** Author display (`By ...`), author search/filter, dynamic EV category dropdown with `Podcast` normalization, and HTTPS URL checks.
+## Included in This Package
+- `package.json`: Bumps `next` to `15.5.31` (addressing `CVE-2025-66478` / Next.js 15.5 LTS advisories) and adds `@opennextjs/cloudflare` (`^1.17.1`) with `opennextjs-cloudflare` build/deploy scripts.
+- `open-next.config.ts`: Minimal OpenNext Cloudflare config.
+- `wrangler.jsonc`: Worker entry (`.open-next/worker.js`), assets (`.open-next/assets`), `nodejs_compat`, and shared D1 `DB` binding.
+- `app/search/page.tsx`, `app/api/search/route.ts`, `lib/d1-store.ts`, `lib/editorial-hub.tsx`, `app/page.tsx`, `app/reports/page.tsx`, `app/globals.css`, `app/layout.tsx`, `public/robots.txt`.
 
-## Security & Dependency Notes
-- Upgrade `next` and `react` in `package.json` to patched releases (e.g., `15.5.31` LTS or `16.5.2` LTS) and keep `robots.txt` / `noindex` headers active.
+## Note on `@cloudflare/next-on-pages`
+- `lib/d1-store.ts` still imports `getRequestContext` from `@cloudflare/next-on-pages`; when switching your Cloudflare build command to `npx opennextjs-cloudflare build`, update `getD1Binding()` to use `getCloudflareContext()` from `@opennextjs/cloudflare` and remove `@cloudflare/next-on-pages` from your repo.
