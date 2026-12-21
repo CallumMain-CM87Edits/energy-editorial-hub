@@ -332,7 +332,7 @@ export default function ReportsPage() {
                       {isRead && <span className="ev-pill-read">Read</span>}
                       <span className={getBeatPillClass(cat)}>{cat}</span>
                       {rep.docType && <span className="ev-pill">{rep.docType}</span>}
-                      <span>{rep.source}</span>
+                      <Link href={buildSearchHref({ q: rep.source })} className="ev-pill">{rep.source}</Link>
                       <time className="tabular-nums">
                         {formatReportMonthDay(rep.publishedIso)}
                       </time>

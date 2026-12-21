@@ -427,3 +427,45 @@ export function EditorialHeader({ user }: { user: EditorialUser | null }) {
     </header>
   );
 }
+
+
+export function buildSearchHref(opts: {
+  q?: string;
+  author?: string;
+  category?: string;
+}): string {
+  const params = new URLSearchParams();
+  if (opts.q && opts.q.trim()) params.set("q", opts.q.trim());
+  if (opts.author && opts.author.trim()) params.set("author", opts.author.trim());
+  if (opts.category && opts.category.trim() && opts.category !== "ALL") {
+    params.set("category", opts.category.trim());
+  }
+  const qs = params.toString();
+  return qs ? `/search?${qs}` : "/search";
+}
+
+const KNOWN_ENTITY_PATTERNS: Array<{ label: string; re: RegExp }> = [
+  { label: "BP", re: /\bBP\b/i },
+  { label: "SSE", re: /\bSSE\b/i },
+  { label: "NSTA", re: /\bNSTA\b/i },
+  { label: "NESO", re: /\bNESO\b/i },
+  { label: "EPL", re: /\bEPL\b/i },
+  { label: "CCS", re: /\bCCS\b/i },
+  { label: "CCUS", re: /\bCCUS\b/i },
+  { label: "SMR", re: /\bSMR\b/i },
+  { label: "AR7", re: /\bAR7\b/i },
+  { label: "UKCS", re: /\bUKCS\b/i },
+  { label: "GB Energy", re: /\bGB Energy\b/i },
+  { label: "Ofgem", re: /\bOfgem\b/i },
+  { label: "DESNZ", re: /\bDESNZ\b/i },
+  { label: "Grangemouth", re: /\bGrangemouth\b/i },
+];
+
+export function extractEntityChips(text: string): string[] {
+  const hay = String(text || "");
+  const out: string[] = [];
+  for (const item of KNOWN_ENTITY_PATTERNS) {
+    if (item.re.test(hay)) out.push(item.label);
+  }
+  return out.slice(0, 4);
+}

@@ -8,6 +8,7 @@ import {
   PolicyReportItem,
   RadarEventItem,
   formatReportMonthDay,
+  buildSearchHref,
   getBeatPillClass,
   useEditorialSession,
 } from "@/lib/editorial-hub";
@@ -337,7 +338,7 @@ export default function SearchPage() {
                           </h3>
                           {art.authorName && (
                             <div className="ev-card-meta" style={{ marginTop: "4px" }}>
-                              <span>By {art.authorName}</span>
+                              <button type="button" className="ev-dropdown-clear" onClick={() => { setAuthorFilter(art.authorName || ""); setEvPage(1); }}>By {art.authorName}</button>
                             </div>
                           )}
                           {art.excerpt && (

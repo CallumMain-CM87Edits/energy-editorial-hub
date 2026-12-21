@@ -13,6 +13,8 @@ import {
   addDaysIso,
   deduplicateRadarAndReports,
   formatReadableDate,
+  buildSearchHref,
+  extractEntityChips,
   getBeatPillClass,
   getLondonTodayIso,
   isAdminRole,
@@ -36,6 +38,9 @@ export default function EditorialDashboardPage() {
   const [selectedParliament, setSelectedParliament] = useState<string>("ALL");
   const [watchList, setWatchList] = useState<WatchEntry[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<RadarEventItem | null>(null);
+  const [viewMode, setViewMode] = useState<"horizon" | "calendar">("horizon");
+  const [calendarMonth, setCalendarMonth] = useState<string>(() => getLondonTodayIso().slice(0, 7));
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(() => getLondonTodayIso());
 
   useEffect(() => {
     try {
@@ -218,6 +223,24 @@ export default function EditorialDashboardPage() {
 
                 <h3 className="ev-card-title">{ev.title}</h3>
                 <p className="ev-card-summary">{ev.summary}</p>
+                {(() => {
+                  const chips = extractEntityChips(`${ev.title} ${ev.summary} ${ev.committeeOrBody || ""}`);
+                  if (chips.length === 0 && !ev.committeeOrBody) return null;
+                  return (
+                    <div className="ev-card-meta" style={{ marginTop: "8px" }} onClick={(e) => e.stopPropagation()}>
+                      {ev.committeeOrBody && (
+                        <Link href={buildSearchHref({ q: ev.committeeOrBody })} className="ev-pill">
+                          {ev.committeeOrBody}
+                        </Link>
+                      )}
+                      {chips.map((chip) => (
+                        <Link key={chip} href={buildSearchHref({ q: chip })} className="ev-pill">
+                          {chip}
+                        </Link>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="ev-card-actions" onClick={(e) => e.stopPropagation()}>
@@ -290,6 +313,20 @@ export default function EditorialDashboardPage() {
           <div className="ev-section-header">
             <h2 className="ev-section-title">Parliamentary &amp; Regulatory Radar</h2>
             <div className="ev-toolbar-row">
+              <button
+                type="button"
+                onClick={() => setViewMode("horizon")}
+                className={`ev-watch-btn ${viewMode === "horizon" ? "ev-watch-btn-active" : ""}`}
+              >
+                Horizon List
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("calendar")}
+                className={`ev-watch-btn ${viewMode === "calendar" ? "ev-watch-btn-active" : ""}`}
+              >
+                Calendar View
+              </button>
               <span className="ev-count-pill">{filteredRadar.length} events</span>
               {isAdminRole(user) && (
                 <Link href="/cost-and-data" className="ev-action-btn">
@@ -340,6 +377,104 @@ export default function EditorialDashboardPage() {
           <div className="ev-empty-box">Loading parliamentary radar from D1...</div>
         ) : error ? (
           <div className="ev-error-box">{error}</div>
+        ) : viewMode === "calendar" ? (
+          <section className="ev-section-panel" aria-label="Radar calendar view">
+            <div className="ev-section-header">
+              <h2 className="ev-section-title">Radar Calendar ({calendarMonth})</h2>
+              <div className="ev-toolbar-row">
+                <button
+                  type="button"
+                  className="ev-action-btn"
+                  onClick={() => {
+                    const [y, m] = calendarMonth.split("-").map(Number);
+                    const d = new Date(Date.UTC(y, (m - 1) - 1, 1));
+                    setCalendarMonth(d.toISOString().slice(0, 7));
+                  }}
+                >
+                  Prev Month
+                </button>
+                <button
+                  type="button"
+                  className="ev-action-btn"
+                  onClick={() => setCalendarMonth(getLondonTodayIso().slice(0, 7))}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  className="ev-action-btn"
+                  onClick={() => {
+                    const [y, m] = calendarMonth.split("-").map(Number);
+                    const d = new Date(Date.UTC(y, (m - 1) + 1, 1));
+                    setCalendarMonth(d.toISOString().slice(0, 7));
+                  }}
+                >
+                  Next Month
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const [y, m] = calendarMonth.split("-").map(Number);
+              const firstDay = new Date(Date.UTC(y, m - 1, 1));
+              const startOffset = (firstDay.getUTCDay() + 6) % 7; // Monday-first
+              const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+              const byDate: Record<string, RadarEventItem[]> = {};
+              for (const ev of filteredRadar) {
+                const d = (ev.dateIso || "").slice(0, 10);
+                if (!d) continue;
+                if (!byDate[d]) byDate[d] = [];
+                byDate[d].push(ev);
+              }
+              const cells: Array<{ iso: string | null; day: number | null }> = [];
+              for (let i = 0; i < startOffset; i++) cells.push({ iso: null, day: null });
+              for (let day = 1; day <= daysInMonth; day++) {
+                const iso = `${calendarMonth}-${String(day).padStart(2, "0")}`;
+                cells.push({ iso, day });
+              }
+              const selectedEvents = byDate[selectedDateIso] || [];
+              return (
+                <>
+                  <div className="ev-calendar-grid" role="grid">
+                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((wd) => (
+                      <div key={wd} className="ev-calendar-dow">{wd}</div>
+                    ))}
+                    {cells.map((c, idx) => {
+                      if (!c.iso || !c.day) {
+                        return <div key={`empty-${idx}`} className="ev-calendar-cell is-empty" />;
+                      }
+                      const count = (byDate[c.iso] || []).length;
+                      const isSelected = c.iso === selectedDateIso;
+                      const isToday = c.iso === getLondonTodayIso();
+                      return (
+                        <button
+                          key={c.iso}
+                          type="button"
+                          onClick={() => setSelectedDateIso(c.iso!)}
+                          className={`ev-calendar-cell ${isSelected ? "is-selected" : ""} ${isToday ? "is-today" : ""}`}
+                        >
+                          <span className="ev-calendar-day tabular-nums">{c.day}</span>
+                          {count > 0 && (
+                            <span className="ev-count-pill">{count}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ marginTop: "16px" }}>
+                    <div className="ev-section-header">
+                      <h3 className="ev-section-title">
+                        Date Inspector: {formatReadableDate(selectedDateIso)} ({selectedDateIso})
+                      </h3>
+                      <span className="ev-count-pill">{selectedEvents.length}</span>
+                    </div>
+                    {renderRadarGrid(selectedEvents, "No radar events on this date.")}
+                  </div>
+                </>
+              );
+            })()}
+          </section>
         ) : (
           <>
             <section className="ev-section-panel">
