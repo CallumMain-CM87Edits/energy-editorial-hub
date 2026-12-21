@@ -1,6 +1,6 @@
 {
   "name": "energy-editorial-hub",
-  "version": "29.0.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
