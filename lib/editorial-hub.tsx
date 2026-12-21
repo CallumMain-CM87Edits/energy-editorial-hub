@@ -36,6 +36,7 @@ export interface EvArticleSearchItem {
   excerpt: string;
   category?: string;
   source?: string;
+  authorName?: string | null;
   thumbnailUrl?: string | null;
 }
 

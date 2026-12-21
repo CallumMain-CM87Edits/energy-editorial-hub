@@ -1,11 +1,11 @@
-# Energy Editorial Hub
+# Energy Editorial Hub (v27)
 
-Internal editorial radar, parliamentary scrutiny tracker, and published coverage lookup for Energy Voice.
+Next.js App Router (Edge) frontend for Cloudflare Pages (`editorial.evbooking.link`), backed by shared Cloudflare D1 (`DB`).
 
-## Overview
-- **Editorial Radar (`/`)**: Tracks upcoming and previous items across UK Parliament, Scottish Parliament, and Welsh Parliament (Senedd Cymru), grouped by timeline with a shared desk watch list, browser subscription alerts, and direct stream/source links.
-- **Latest Reports (`/reports`)**: Lists and paginates live policy papers and committee/parliamentary publications with parliament filters and search.
-- **Article Search (`/search`)**: Searches published articles and surfaces the most recent 10 results with author, excerpt, publication date, and direct link.
+## What Changed in v27
+- **Author display & search on `/search`:** Renders `By <authorName>` on EnergyVoice.com Coverage cards and adds an author filter input alongside a dynamic EV category dropdown.
+- **Accurate Energy Voice categories:** Normalizes `Podcast` episodes (no longer collapsed into `Policy & Regulation`) and falls back cleanly when `author_name` is not yet added to `ev_articles`.
+- **URL hardening:** Validates `https:`/`http:` URLs before rendering article links or thumbnails.
 
-## Search Engine & Crawler Visibility
-- `public/robots.txt` blocks search engine crawlers (`Disallow: /`) and `app/layout.tsx` sets `robots: { index: false, follow: false }` so the internal hub is not indexed by search engines.
+## Security & Dependency Notes
+- Upgrade `next` and `react` in `package.json` to patched releases (e.g., `15.5.31` LTS or `16.5.2` LTS) and keep `robots.txt` / `noindex` headers active.

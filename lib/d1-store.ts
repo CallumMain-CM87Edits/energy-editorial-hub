@@ -197,6 +197,26 @@ export async function upsertPolicyReportsToD1(
   return inserted;
 }
 
+function inferCategoryFromUrlAndTitle(url: string, title: string, category?: string): string {
+  const cleanCat = String(category || "").trim();
+  const hay = `${url} ${title}`.toLowerCase();
+  if (/\/podcast\//i.test(url) || /\bpodcast\b/i.test(title)) {
+    return "Podcast";
+  }
+  if (cleanCat && cleanCat !== "Policy & Regulation") {
+    return cleanCat;
+  }
+  if (hay.includes("renewables-energy-transition") || hay.includes("wind")) {
+    return "Energy Transition";
+  }
+  if (hay.includes("oilandgas") || hay.includes("north-sea")) {
+    return "North Sea";
+  }
+  if (hay.includes("opinion")) {
+    return "Opinion";
+  }
+  return cleanCat || "News";
+}
 
 export async function readEvArticlesFromD1(
   db: D1DatabaseLike,
@@ -207,25 +227,44 @@ export async function readEvArticlesFromD1(
   const cleanQ = String(queryText || "").trim().toLowerCase();
   const terms = tokens.length > 0 ? tokens : cleanQ ? [cleanQ] : [];
 
-  const res = await db
-    .prepare(
-      `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url
-       FROM ev_articles
-       ORDER BY published_iso DESC
-       LIMIT 1500`
-    )
-    .all<Record<string, unknown>>();
+  let rows: Record<string, unknown>[] = [];
+  try {
+    const res = await db
+      .prepare(
+        `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url, author_name
+         FROM ev_articles
+         ORDER BY published_iso DESC
+         LIMIT 1500`
+      )
+      .all<Record<string, unknown>>();
+    rows = Array.isArray(res?.results) ? res.results : [];
+  } catch {
+    const fallbackRes = await db
+      .prepare(
+        `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url
+         FROM ev_articles
+         ORDER BY published_iso DESC
+         LIMIT 1500`
+      )
+      .all<Record<string, unknown>>();
+    rows = Array.isArray(fallbackRes?.results) ? fallbackRes.results : [];
+  }
 
-  const rows = Array.isArray(res?.results) ? res.results : [];
-  const mapped: EvArticleSearchItem[] = rows.map((r) => ({
-    url: String(r.url || ""),
-    title: String(r.title || ""),
-    publishedIso: String(r.published_iso || ""),
-    excerpt: r.excerpt ? String(r.excerpt) : "",
-    category: r.category ? String(r.category) : "Policy & Regulation",
-    source: r.source ? String(r.source) : "Energy Voice",
-    thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : null,
-  }));
+  const mapped: EvArticleSearchItem[] = rows.map((r) => {
+    const url = String(r.url || "");
+    const title = String(r.title || "");
+    const rawCat = r.category ? String(r.category) : undefined;
+    return {
+      url,
+      title,
+      publishedIso: String(r.published_iso || ""),
+      excerpt: r.excerpt ? String(r.excerpt) : "",
+      category: inferCategoryFromUrlAndTitle(url, title, rawCat),
+      source: r.source ? String(r.source) : "Energy Voice",
+      authorName: r.author_name ? String(r.author_name) : null,
+      thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : null,
+    };
+  });
 
   if (terms.length === 0) {
     return mapped.slice(0, limit);
@@ -233,7 +272,9 @@ export async function readEvArticlesFromD1(
 
   return mapped
     .filter((item) => {
-      const hay = `${item.title} ${item.excerpt} ${item.category || ""} ${item.url}`.toLowerCase();
+      const hay = `${item.title} ${item.excerpt} ${item.authorName || ""} ${
+        item.category || ""
+      } ${item.url}`.toLowerCase();
       return terms.every((tok) => hay.includes(tok));
     })
     .slice(0, limit);

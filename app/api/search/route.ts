@@ -111,6 +111,7 @@ async function searchEnergyVoiceLiveFallback(q: string): Promise<EvArticleSearch
             url,
             publishedIso: pubDate ? pubDate.slice(0, 16) : "Energy Voice",
             excerpt: desc.slice(0, 180),
+            authorName: decodeXmlEntities(block.match(/<dc:creator>([\s\S]*?)<\/dc:creator>/)?.[1] || "") || null,
             source: "Energy Voice",
             thumbnailUrl: null,
           });

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   EditorialHeader,
   EvArticleSearchItem,
@@ -11,9 +11,21 @@ import {
   useEditorialSession,
 } from "@/lib/editorial-hub";
 
+function isSafeHttpsUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export default function SearchPage() {
   const { user } = useEditorialSession();
   const [query, setQuery] = useState<string>("");
+  const [authorFilter, setAuthorFilter] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [aiAssist, setAiAssist] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [evSource, setEvSource] = useState<string>("d1");
@@ -44,9 +56,30 @@ export default function SearchPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const initialQ = params.get("q") || "";
+    const initialAuthor = params.get("author") || "";
     setQuery(initialQ);
+    setAuthorFilter(initialAuthor);
     runSearch(initialQ);
   }, []);
+
+  const availableCategories = useMemo(() => {
+    const s = new Set<string>();
+    for (const art of evArticles) {
+      if (art.category) s.add(art.category);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [evArticles]);
+
+  const filteredEvArticles = useMemo(() => {
+    const authorQ = authorFilter.trim().toLowerCase();
+    return evArticles.filter((art) => {
+      if (categoryFilter !== "ALL" && (art.category || "") !== categoryFilter) {
+        return false;
+      }
+      if (!authorQ) return true;
+      return String(art.authorName || "").toLowerCase().includes(authorQ);
+    });
+  }, [evArticles, authorFilter, categoryFilter]);
 
   return (
     <div>
@@ -83,6 +116,26 @@ export default function SearchPage() {
               placeholder="Search tickers (BP, SSE, NSTA, NESO, EPL, CCS, SMR, AR7) or topics..."
               className="ev-input"
             />
+            <input
+              type="search"
+              value={authorFilter}
+              onChange={(e) => setAuthorFilter(e.target.value)}
+              placeholder="Filter by author (e.g. Erikka Askeland, Ryan Duff)..."
+              className="ev-input"
+            />
+            <select
+              aria-label="Filter Energy Voice coverage by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="ev-select"
+            >
+              <option value="ALL">All EV Categories ({availableCategories.length})</option>
+              {availableCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
             <button type="submit" className="ev-source-link-btn">
               Search
             </button>
@@ -101,24 +154,26 @@ export default function SearchPage() {
           <div className="ev-empty-box">Searching D1 archive...</div>
         ) : (
           <>
-            {/* Block 1: EnergyVoice.com Coverage (Restyled 2-col card grid with thumbnails) */}
+            {/* Block 1: EnergyVoice.com Coverage */}
             <section className="ev-section-panel" aria-label="EnergyVoice.com coverage results">
               <div className="ev-section-header">
                 <h2 className="ev-section-title">EnergyVoice.com Coverage</h2>
-                <span className="ev-count-pill">{evArticles.length}</span>
+                <span className="ev-count-pill">{filteredEvArticles.length}</span>
               </div>
-              {evArticles.length === 0 ? (
+              {filteredEvArticles.length === 0 ? (
                 <div className="ev-empty-box">
-                  No Energy Voice articles matched{query.trim() ? ` "${query}"` : ""}.
+                  No Energy Voice articles matched
+                  {query.trim() ? ` "${query}"` : ""}
+                  {authorFilter.trim() ? ` by author "${authorFilter}"` : ""}.
                 </div>
               ) : (
                 <div className="ev-coverage-grid">
-                  {evArticles.map((art) => (
+                  {filteredEvArticles.map((art) => (
                     <article key={art.url} className="ev-coverage-card">
                       <div className="ev-coverage-thumb-wrap">
-                        {art.thumbnailUrl ? (
+                        {isSafeHttpsUrl(art.thumbnailUrl) ? (
                           <img
-                            src={art.thumbnailUrl}
+                            src={art.thumbnailUrl || ""}
                             alt={art.title}
                             loading="lazy"
                             className="ev-coverage-thumb"
@@ -145,13 +200,18 @@ export default function SearchPage() {
                           </div>
                           <h3 className="ev-coverage-title">
                             <a
-                              href={art.url}
+                              href={isSafeHttpsUrl(art.url) ? art.url : externalUrl}
                               target="_blank"
                               rel="noopener noreferrer"
                             >
                               {art.title}
                             </a>
                           </h3>
+                          {art.authorName && (
+                            <div className="ev-card-meta" style={{ marginTop: "4px" }}>
+                              <span>By {art.authorName}</span>
+                            </div>
+                          )}
                           {art.excerpt && (
                             <p className="ev-coverage-excerpt">{art.excerpt}</p>
                           )}
@@ -159,7 +219,7 @@ export default function SearchPage() {
 
                         <div className="ev-coverage-footer">
                           <a
-                            href={art.url}
+                            href={isSafeHttpsUrl(art.url) ? art.url : externalUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="ev-source-link-btn"
