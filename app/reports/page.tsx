@@ -1,384 +1,318 @@
 "use client";
 
-export const runtime = "edge";
-
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  HubNavBar,
-  ParliamentFilterKey,
-  ReportItem,
-  formatUkShortDate,
-  getParliamentBucket,
-  useEditorialSession,
-} from "@/lib/editorial-hub";
+import Link from "next/link";
 
-const PAGE_SIZE = 10;
-const CLIENT_REPORTS_CACHE_KEY = "ev-live-reports-cache-v1";
-const CLIENT_REPORTS_TTL_MS = 10 * 60 * 1000;
+export interface PolicyReportItem {
+  id: string;
+  title: string;
+  source: string;
+  region?: string;
+  parliament?: string;
+  category?: string;
+  publishedIso: string;
+  summary: string;
+  url: string;
+  docType?: string;
+  committeeOrBody?: string;
+}
 
-export default function LatestReportsPage() {
-  const { user, authChecked } = useEditorialSession();
-  const [reports, setReports] = useState<ReportItem[]>([]);
+const REPORT_BEAT_CATEGORIES = [
+  "All",
+  "Oil & Gas",
+  "Offshore Wind & Renewables",
+  "Hydrogen & CCUS",
+  "Grid & Power",
+  "Nuclear",
+  "Policy & Regulation",
+] as const;
+
+type ReportBeatCategory = (typeof REPORT_BEAT_CATEGORIES)[number];
+
+const CATEGORY_BADGE_STYLES: Record<string, string> = {
+  "Oil & Gas": "bg-amber-50 text-amber-800 border-amber-200",
+  "Offshore Wind & Renewables": "bg-emerald-50 text-emerald-800 border-emerald-200",
+  "Hydrogen & CCUS": "bg-cyan-50 text-cyan-800 border-cyan-200",
+  "Grid & Power": "bg-indigo-50 text-indigo-800 border-indigo-200",
+  Nuclear: "bg-purple-50 text-purple-800 border-purple-200",
+  "Policy & Regulation": "bg-slate-100 text-slate-800 border-slate-200",
+};
+
+const PAGE_SIZE = 15;
+
+export default function ReportsPage() {
+  const [reports, setReports] = useState<PolicyReportItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [query, setQuery] = useState("");
-  const [parliamentFilter, setParliamentFilter] =
-    useState<ParliamentFilterKey>("ALL");
-  const [page, setPage] = useState(1);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<ReportBeatCategory>("All");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [page, setPage] = useState<number>(1);
 
   useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-
-    try {
-      const cachedRaw = sessionStorage.getItem(CLIENT_REPORTS_CACHE_KEY);
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw) as {
-          ts?: number;
-          items?: ReportItem[];
-        };
-        if (
-          parsed.ts &&
-          Date.now() - parsed.ts < CLIENT_REPORTS_TTL_MS &&
-          Array.isArray(parsed.items)
-        ) {
-          setReports(parsed.items);
-          setLoading(false);
-          return;
+    let active = true;
+    async function loadReports() {
+      try {
+        setLoading(true);
+        const res = await fetch("/api/reports-feed", { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error(`Failed to fetch reports (${res.status})`);
         }
+        const data = await res.json();
+        const items: PolicyReportItem[] = Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.reports)
+            ? data.reports
+            : [];
+        if (active) {
+          setReports(items);
+          setError(null);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Unable to load reports.");
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-    } catch {
-      // Ignore storage errors
     }
-
-    setLoading(true);
-    fetch("/api/reports-feed", { credentials: "include" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { reports?: ReportItem[] } | null) => {
-        if (cancelled) return;
-        const list = Array.isArray(data?.reports) ? data.reports : [];
-        setReports(list);
-        try {
-          sessionStorage.setItem(
-            CLIENT_REPORTS_CACHE_KEY,
-            JSON.stringify({ ts: Date.now(), items: list })
-          );
-        } catch {
-          // Ignore storage errors
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setReports([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+    loadReports();
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [user]);
+  }, []);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: reports.length };
+    for (const cat of REPORT_BEAT_CATEGORIES) {
+      if (cat !== "All") counts[cat] = 0;
+    }
+    for (const item of reports) {
+      const cat = item.category || "Policy & Regulation";
+      counts[cat] = (counts[cat] || 0) + 1;
+    }
+    return counts;
+  }, [reports]);
 
   const filteredReports = useMemo(() => {
-    const tokens = query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean);
-
-    return [...reports]
-      .filter((rep) => {
-        if (parliamentFilter !== "ALL") {
-          return getParliamentBucket(rep) === parliamentFilter;
-        }
-        return true;
-      })
-      .filter((rep) => {
-        if (tokens.length === 0) return true;
-        const hay =
-          `${rep.title} ${rep.summary} ${rep.source} ${rep.category} ${rep.publishedIso}`.toLowerCase();
-        return tokens.every((tok) => hay.includes(tok));
-      })
-      .sort((a, b) => b.publishedIso.localeCompare(a.publishedIso));
-  }, [reports, query, parliamentFilter]);
+    const q = searchQuery.trim().toLowerCase();
+    return reports.filter((item) => {
+      const itemCat = item.category || "Policy & Regulation";
+      if (selectedCategory !== "All" && itemCat !== selectedCategory) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${item.title || ""} ${item.summary || ""} ${item.source || ""} ${
+        item.docType || ""
+      } ${itemCat}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [reports, selectedCategory, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredReports.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginatedReports = filteredReports.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE
-  );
+  const currentPage = Math.min(page, totalPages);
+  const paginatedReports = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredReports.slice(start, start + PAGE_SIZE);
+  }, [filteredReports, currentPage]);
 
-  const renderReportRow = (rep: ReportItem, idx: number) => (
-    <li
-      key={rep.id}
-      style={{
-        padding: "14px 16px",
-        borderBottom:
-          idx === paginatedReports.length - 1
-            ? "none"
-            : "1px solid var(--color-border)",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "flex-start",
-        gap: "14px",
-        flexWrap: "wrap",
-        backgroundColor: "var(--color-bg-card)",
-      }}
-    >
-      <div
-        style={{
-          maxWidth: "820px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "6px",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "6px",
-            alignItems: "center",
-          }}
-        >
-          <span
-            className="ev-action-btn"
-            style={{ padding: "2px 7px", fontSize: "10px" }}
-          >
-            {rep.region}
-          </span>
-          <span className="ev-user-badge">{rep.category}</span>
-          <span
-            className="tabular-nums"
-            style={{
-              fontSize: "12px",
-              fontWeight: 600,
-              color: "var(--color-text-subtle)",
-            }}
-          >
-            {formatUkShortDate(rep.publishedIso)} · {rep.source}
-          </span>
-        </div>
-
-        <h2
-          style={{ fontSize: "15px", fontWeight: 700, margin: 0, lineHeight: 1.35 }}
-        >
-          {rep.title}
-        </h2>
-
-        <p
-          style={{
-            fontSize: "13px",
-            color: "var(--color-text-subtle)",
-            margin: 0,
-            lineHeight: 1.45,
-          }}
-        >
-          {rep.summary}
-        </p>
-      </div>
-
-      <a
-        href={rep.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="ev-source-link-btn"
-      >
-        Read Report
-      </a>
-    </li>
-  );
+  const handleSelectCategory = (cat: ReportBeatCategory) => {
+    setSelectedCategory(cat);
+    setPage(1);
+  };
 
   return (
-    <div style={{ minHeight: "100vh" }}>
-      <HubNavBar user={user} activePage="reports" />
-
-      {!authChecked ? (
-        <main className="ev-dashboard-wrap">
-          <div className="ev-section-panel" style={{ fontSize: "14px" }}>
-            Checking session...
-          </div>
-        </main>
-      ) : !user ? (
-        <main className="ev-dashboard-wrap">
-          <div
-            className="ev-section-panel"
-            style={{
-              maxWidth: "540px",
-              margin: "36px auto",
-              textAlign: "center",
-              padding: "28px",
-            }}
-          >
-            <h1 style={{ fontSize: "20px", fontWeight: 700, margin: "0 0 8px" }}>
-              Please log in via EVBooking.link
+    <div className="min-h-screen bg-[#FAF8F5] text-stone-900">
+      <header className="border-b border-stone-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-orange-700">
+              <span>Energy Voice Editorial Hub</span>
+              <span>•</span>
+              <span>Policy &amp; Regulatory Filings</span>
+            </div>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-stone-900">
+              Latest Reports &amp; Filings
             </h1>
-            <a
-              href="https://evbooking.link/login"
-              className="ev-booking-hub-btn"
-              style={{ padding: "9px 16px", fontSize: "13px" }}
-            >
-              Go to EVBooking.link Login
-            </a>
           </div>
-        </main>
-      ) : (
-        <main className="ev-dashboard-wrap">
-          <section className="ev-section-panel" aria-label="Latest Reports">
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "12px",
-                marginBottom: "14px",
-              }}
+          <nav className="flex items-center gap-3 text-sm font-medium">
+            <Link
+              href="/"
+              className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-stone-700 hover:bg-stone-100"
             >
-              <div>
-                <h1 style={{ fontSize: "21px", fontWeight: 700, margin: 0 }}>
-                  Latest Reports
-                </h1>
-                <p
-                  className="tabular-nums"
-                  style={{
-                    fontSize: "13px",
-                    color: "var(--color-text-subtle)",
-                    margin: "3px 0 0",
-                  }}
-                >
-                  {loading
-                    ? "Loading live reports..."
-                    : `${filteredReports.length} live report${
-                        filteredReports.length === 1 ? "" : "s"
-                      } · Showing ${PAGE_SIZE} per page`}
-                </p>
-              </div>
+              Editorial Radar
+            </Link>
+            <Link
+              href="/search"
+              className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-stone-700 hover:bg-stone-100"
+            >
+              Archive Search
+            </Link>
+          </nav>
+        </div>
+      </header>
 
-              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                {(
-                  [
-                    { id: "ALL", label: "All Reports" },
-                    { id: "SCOT_PARL", label: "ScotParl" },
-                    { id: "UK_PARL", label: "UK Parl" },
-                    { id: "WELSH_PARL", label: "Wales" },
-                  ] as { id: ParliamentFilterKey; label: string }[]
-                ).map((pill) => (
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        {/* Category Filter Tabs */}
+        <div className="mb-5 flex flex-col gap-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Filter reports by energy beat category"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {REPORT_BEAT_CATEGORIES.map((cat) => {
+                const isActive = selectedCategory === cat;
+                const count = categoryCounts[cat] ?? 0;
+                return (
                   <button
-                    key={pill.id}
+                    key={cat}
+                    role="tab"
                     type="button"
-                    onClick={() => {
-                      setParliamentFilter(pill.id);
-                      setPage(1);
-                    }}
-                    className={`ev-nav-btn ${
-                      parliamentFilter === pill.id ? "ev-nav-btn-active" : ""
+                    aria-selected={isActive}
+                    onClick={() => handleSelectCategory(cat)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                      isActive
+                        ? "border-orange-600 bg-orange-600 text-white shadow-sm"
+                        : "border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300 hover:bg-stone-100"
                     }`}
-                    style={{ border: "1px solid var(--color-border)" }}
                   >
-                    {pill.label}
+                    <span>{cat}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+                        isActive
+                          ? "bg-orange-700 text-orange-50"
+                          : "bg-stone-200/80 text-stone-700"
+                      }`}
+                    >
+                      {count}
+                    </span>
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
-            <div style={{ marginBottom: "16px" }}>
+            <div className="w-full sm:w-64">
               <input
                 type="search"
-                value={query}
+                value={searchQuery}
                 onChange={(e) => {
-                  setQuery(e.target.value);
+                  setSearchQuery(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Filter live reports by keyword, committee, or topic..."
-                aria-label="Filter reports"
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--color-border-strong)",
-                  backgroundColor: "var(--color-bg-card)",
-                  fontSize: "13px",
-                }}
+                placeholder="Filter reports by keyword..."
+                className="w-full rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-orange-500 focus:bg-white focus:outline-none"
               />
             </div>
+          </div>
+        </div>
 
-            {loading ? (
-              <div
-                style={{
-                  padding: "14px",
-                  borderRadius: "6px",
-                  border: "1px solid var(--color-border)",
-                  fontSize: "13px",
-                  color: "var(--color-text-subtle)",
-                }}
-              >
-                Fetching live reports...
-              </div>
-            ) : paginatedReports.length === 0 ? (
-              <div
-                style={{
-                  padding: "14px",
-                  borderRadius: "6px",
-                  border: "1px solid var(--color-border)",
-                  fontSize: "13px",
-                  color: "var(--color-text-subtle)",
-                }}
-              >
-                No live reports currently available for this filter.
-              </div>
-            ) : (
-              <ul
-                style={{
-                  listStyle: "none",
-                  margin: 0,
-                  padding: 0,
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "6px",
-                  overflow: "hidden",
-                }}
-              >
-                {paginatedReports.map((rep, idx) => renderReportRow(rep, idx))}
-              </ul>
-            )}
+        {loading ? (
+          <div className="rounded-xl border border-stone-200 bg-white p-8 text-center text-sm text-stone-500">
+            Loading parliamentary reports &amp; regulatory filings...
+          </div>
+        ) : error ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
+            {error}
+          </div>
+        ) : paginatedReports.length === 0 ? (
+          <div className="rounded-xl border border-stone-200 bg-white p-8 text-center text-sm text-stone-500">
+            No reports match{" "}
+            <span className="font-semibold text-stone-700">{selectedCategory}</span>
+            {searchQuery ? ` for "${searchQuery}"` : ""}.
+          </div>
+        ) : (
+          <div className="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+            {paginatedReports.map((rep) => {
+              const cat = rep.category || "Policy & Regulation";
+              const badgeStyle =
+                CATEGORY_BADGE_STYLES[cat] ||
+                CATEGORY_BADGE_STYLES["Policy & Regulation"];
+              return (
+                <article
+                  key={rep.id}
+                  className="flex flex-col gap-2 p-4 transition hover:bg-stone-50/80 sm:flex-row sm:items-start sm:justify-between sm:gap-6 sm:p-5"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${badgeStyle}`}
+                      >
+                        {cat}
+                      </span>
+                      {rep.docType && (
+                        <span className="rounded-md border border-stone-200 bg-stone-100 px-2 py-0.5 font-medium text-stone-700">
+                          {rep.docType}
+                        </span>
+                      )}
+                      <span className="font-medium text-stone-600">{rep.source}</span>
+                      <span className="text-stone-400">•</span>
+                      <time className="text-stone-500">{rep.publishedIso}</time>
+                    </div>
 
-            {filteredReports.length > PAGE_SIZE && (
-              <div
-                className="tabular-nums"
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginTop: "14px",
-                  fontSize: "13px",
-                }}
+                    <h2 className="text-base font-semibold leading-snug text-stone-900">
+                      <a
+                        href={rep.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:text-orange-700 hover:underline"
+                      >
+                        {rep.title}
+                      </a>
+                    </h2>
+
+                    {rep.summary && (
+                      <p className="line-clamp-2 text-sm text-stone-600">{rep.summary}</p>
+                    )}
+                  </div>
+
+                  <div className="shrink-0 pt-1">
+                    <a
+                      href={rep.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 shadow-xs hover:border-orange-500 hover:text-orange-700"
+                    >
+                      Open Document ↗
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Pagination */}
+        {!loading && filteredReports.length > PAGE_SIZE && (
+          <div className="mt-5 flex items-center justify-between text-xs text-stone-600">
+            <span>
+              Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+              {Math.min(currentPage * PAGE_SIZE, filteredReports.length)} of{" "}
+              {filteredReports.length} reports
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 font-medium text-stone-700 disabled:opacity-40"
               >
-                <span>
-                  Page {safePage} of {totalPages} ({filteredReports.length} total)
-                </span>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <button
-                    type="button"
-                    disabled={safePage <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="ev-action-btn"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="ev-action-btn"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        </main>
-      )}
+                Previous
+              </button>
+              <span className="font-medium text-stone-800">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 font-medium text-stone-700 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
