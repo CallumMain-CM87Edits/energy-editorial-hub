@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
+  buildSearchHref,
   EditorialHeader,
   INITIAL_REPORT_ITEMS,
   PolicyReportItem,
