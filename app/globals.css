@@ -46,7 +46,6 @@ body {
   border: 0;
 }
 
-/* Sticky Shared Header (56px, 1260px inner width) */
 .ev-header {
   background-color: var(--color-bg-card);
   border-bottom: 1px solid var(--color-border);
@@ -299,7 +298,6 @@ body {
   }
 }
 
-/* Main Dashboard & Section Layout (1260px) */
 .ev-dashboard-wrap {
   max-width: 1260px;
   margin: 22px auto;
@@ -347,7 +345,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Filter Toolbar & Inputs */
 .ev-toolbar-row {
   display: flex;
   flex-wrap: wrap;
@@ -378,7 +375,6 @@ body {
   border-color: var(--color-primary);
 }
 
-/* Responsive 3 -> 2 -> 1 Card Grids */
 .ev-cards-grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -418,7 +414,6 @@ body {
   }
 }
 
-/* Radar & Report Cards */
 .ev-radar-card {
   background-color: var(--color-bg-card);
   border: 1px solid var(--color-border);
@@ -477,7 +472,6 @@ body {
   border-top: 1px solid var(--color-bg-subtle);
 }
 
-/* Pills & Badges */
 .ev-pill {
   display: inline-flex;
   align-items: center;
@@ -589,7 +583,6 @@ body {
   background-color: var(--color-primary-hover);
 }
 
-/* Beat Category Filter Tabs (Reports & Radar) */
 .ev-beat-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -668,7 +661,6 @@ body {
   }
 }
 
-/* Report Row Cards */
 .ev-report-list {
   display: flex;
   flex-direction: column;
@@ -716,7 +708,6 @@ body {
   }
 }
 
-/* Empty & Error States */
 .ev-empty-box {
   background-color: var(--color-bg-card);
   border: 1px dashed var(--color-border-strong);
@@ -736,7 +727,6 @@ body {
   color: #991b1b;
 }
 
-/* Pagination Bar */
 .ev-pagination-bar {
   display: flex;
   flex-wrap: wrap;

@@ -258,7 +258,6 @@ export default function EditorialDashboardPage() {
           </div>
         )}
 
-        {/* Shared Team Watch List */}
         {watchList.length > 0 && (
           <section className="ev-section-panel" aria-label="Desk watch list">
             <div className="ev-section-header">
@@ -275,7 +274,6 @@ export default function EditorialDashboardPage() {
           </section>
         )}
 
-        {/* Editorial Radar Filter & Search */}
         <section className="ev-section-panel" aria-label="Editorial radar filters">
           <div className="ev-section-header">
             <h2 className="ev-section-title">Parliamentary &amp; Regulatory Radar</h2>
@@ -384,7 +382,6 @@ export default function EditorialDashboardPage() {
           </>
         )}
 
-        {/* Latest Reports Preview */}
         <section className="ev-section-panel">
           <div className="ev-section-header">
             <h2 className="ev-section-title">Latest Reports &amp; OPRED Filings</h2>
@@ -431,7 +428,6 @@ export default function EditorialDashboardPage() {
           )}
         </section>
 
-        {/* Independent EnergyVoice.com Coverage Search */}
         <section className="ev-section-panel" aria-label="EnergyVoice coverage search">
           <div className="ev-section-header">
             <h2 className="ev-section-title">EnergyVoice.com Coverage Search</h2>

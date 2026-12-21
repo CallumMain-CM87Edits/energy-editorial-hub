@@ -43,7 +43,6 @@ export interface PolicyReportItem {
   committeeOrBody?: string;
 }
 
-// House Rule: Zero static/seeded fallbacks in production
 export const INITIAL_RADAR_ITEMS: RadarEventItem[] = [];
 export const INITIAL_REPORT_ITEMS: PolicyReportItem[] = [];
 
@@ -70,6 +69,53 @@ export const BEAT_PILL_CLASS: Record<string, string> = {
 
 export function getBeatPillClass(category?: string): string {
   return BEAT_PILL_CLASS[category || "Policy & Regulation"] || "ev-pill ev-pill--policy";
+}
+
+const ENERGY_CRITERIA_TERMS = [
+  "energy",
+  "gb energy",
+  "great british energy",
+  "grid",
+  "wind",
+  "offshore",
+  "hydrogen",
+  "carbon",
+  "ccs",
+  "ccus",
+  "net zero",
+  "decarbonisation",
+  "decarbonization",
+  "north sea",
+  "ukcs",
+  "oil",
+  "gas",
+  "nuclear",
+  "interconnector",
+  "ofgem",
+  "neso",
+  "nsta",
+  "desnz",
+  "opred",
+  "cambo",
+  "grangemouth",
+  "scotwind",
+  "cfd",
+  "epl",
+  "smr",
+  "fmq",
+  "pmq",
+];
+
+export function matchesEnergyCriteria(text: string): boolean {
+  const hay = String(text || "").toLowerCase();
+  if (
+    /policing|chief constable|constable|primodos|windsor framework|gulf of mexico|low-energy computing/i.test(
+      hay
+    )
+  ) {
+    return false;
+  }
+  return ENERGY_CRITERIA_TERMS.some((kw) => hay.includes(kw));
 }
 
 export function normalizeUserRole(user: EditorialUser | null | undefined): string {
@@ -134,7 +180,10 @@ export function deduplicateRadarAndReports(
   const dedupedReports: PolicyReportItem[] = [];
   for (const rep of reports) {
     const normUrl = String(rep.url || "").trim().toLowerCase().replace(/\/+$/, "");
-    if (normUrl && radarKeys.has(`${normUrl}::${String(rep.title || "").trim().toLowerCase()}`)) {
+    if (
+      normUrl &&
+      radarKeys.has(`${normUrl}::${String(rep.title || "").trim().toLowerCase()}`)
+    ) {
       continue;
     }
     const key = normUrl || `${rep.id}::${String(rep.title || "").trim().toLowerCase()}`;

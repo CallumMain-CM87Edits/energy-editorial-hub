@@ -103,3 +103,94 @@ export async function readPolicyReportsFromD1(
     committeeOrBody: r.committee_or_body ? String(r.committee_or_body) : undefined,
   }));
 }
+
+export async function recordFeedSyncState(
+  db: D1DatabaseLike,
+  feedKey: string,
+  itemCount: number,
+  status = "ok"
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO feed_sync_state (feed_key, last_synced_at, item_count, status)
+       VALUES (?, datetime('now'), ?, ?)
+       ON CONFLICT(feed_key) DO UPDATE SET
+         last_synced_at = datetime('now'),
+         item_count = excluded.item_count,
+         status = excluded.status`
+    )
+    .bind(feedKey, itemCount, status)
+    .all();
+}
+
+export async function upsertRadarEventsToD1(
+  db: D1DatabaseLike,
+  events: RadarEventItem[]
+): Promise<number> {
+  let inserted = 0;
+  for (const ev of events.slice(0, 150)) {
+    await db
+      .prepare(
+        `INSERT INTO radar_events (
+          id, title, source, region, parliament, category,
+          date_iso, time_label, summary, url, live_stream_url,
+          committee_or_body, location, event_type, is_relevant,
+          updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
+        ON CONFLICT(id) DO NOTHING`
+      )
+      .bind(
+        ev.id,
+        ev.title,
+        ev.source,
+        ev.region || "UK",
+        ev.parliament || "UK_PARL",
+        ev.category || "Policy & Regulation",
+        ev.dateIso,
+        ev.timeLabel || "00:00 GMT",
+        ev.summary,
+        ev.url,
+        ev.liveStreamUrl || null,
+        ev.committeeOrBody || null,
+        ev.location || null,
+        ev.eventType || "Committee session"
+      )
+      .all();
+    inserted += 1;
+  }
+  return inserted;
+}
+
+export async function upsertPolicyReportsToD1(
+  db: D1DatabaseLike,
+  reports: PolicyReportItem[]
+): Promise<number> {
+  let inserted = 0;
+  for (const rep of reports.slice(0, 150)) {
+    await db
+      .prepare(
+        `INSERT INTO policy_reports (
+          id, title, source, region, parliament, category,
+          published_iso, summary, url, doc_type, committee_or_body,
+          is_correspondence, is_excluded_noise, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, datetime('now'))
+        ON CONFLICT(url) DO NOTHING`
+      )
+      .bind(
+        rep.id,
+        rep.title,
+        rep.source,
+        rep.region || "UK",
+        rep.parliament || "UK_PARL",
+        rep.category || "Policy & Regulation",
+        rep.publishedIso,
+        rep.summary,
+        rep.url,
+        rep.docType || "Policy paper",
+        rep.committeeOrBody || null
+      )
+      .all();
+    inserted += 1;
+  }
+  return inserted;
+}
