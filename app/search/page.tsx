@@ -7,8 +7,8 @@ import {
   EvArticleSearchItem,
   PolicyReportItem,
   RadarEventItem,
+  formatArticlePublishedLabel,
   formatReportMonthDay,
-  buildSearchHref,
   getBeatPillClass,
   useEditorialSession,
 } from "@/lib/editorial-hub";
@@ -21,6 +21,14 @@ function isSafeHttpsUrl(raw?: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+function getArticleSortMs(art: EvArticleSearchItem): number {
+  const raw = String(art.publishedAt || art.publishedIso || "").trim();
+  if (!raw) return 0;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00Z` : raw;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
 }
 
 export default function SearchPage() {
@@ -123,7 +131,6 @@ export default function SearchPage() {
       setHasSearched(true);
       runSearch(initialQ);
     } else {
-      // Load EV coverage preview only; keep Radar & Reports empty until searched
       fetch("/api/search?q=", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -145,37 +152,44 @@ export default function SearchPage() {
     return Array.from(s).sort((a, b) => a.localeCompare(b));
   }, [evArticles, olderEvArticles]);
 
-  const totalEvPages = useMemo(() => {
-    const count = evArticles.filter((art) => {
-      if (categoryFilter !== "ALL" && (art.category || "") !== categoryFilter) return false;
-      const authorQ = authorFilter.trim().toLowerCase();
-      if (!authorQ) return true;
-      return String(art.authorName || "").toLowerCase().includes(authorQ);
-    }).length;
-    return Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const sortedMatchedEvArticles = useMemo(() => {
+    const authorQ = authorFilter.trim().toLowerCase();
+    return evArticles
+      .filter((art) => {
+        if (categoryFilter !== "ALL" && (art.category || "") !== categoryFilter) {
+          return false;
+        }
+        if (!authorQ) return true;
+        return String(art.authorName || "").toLowerCase().includes(authorQ);
+      })
+      .sort((a, b) => {
+        const diff = getArticleSortMs(b) - getArticleSortMs(a);
+        if (diff !== 0) return diff;
+        return b.url.localeCompare(a.url);
+      });
   }, [evArticles, authorFilter, categoryFilter]);
 
+  const totalEvPages = Math.max(1, Math.ceil(sortedMatchedEvArticles.length / PAGE_SIZE));
   const currentEvPage = Math.min(evPage, totalEvPages);
 
   const filteredEvArticles = useMemo(() => {
-    const authorQ = authorFilter.trim().toLowerCase();
-    const matched = evArticles.filter((art) => {
-      if (categoryFilter !== "ALL" && (art.category || "") !== categoryFilter) {
-        return false;
-      }
-      if (!authorQ) return true;
-      return String(art.authorName || "").toLowerCase().includes(authorQ);
-    });
     const start = (currentEvPage - 1) * PAGE_SIZE;
-    return matched.slice(start, start + PAGE_SIZE);
-  }, [evArticles, authorFilter, categoryFilter, currentEvPage]);
+    return sortedMatchedEvArticles.slice(start, start + PAGE_SIZE);
+  }, [sortedMatchedEvArticles, currentEvPage]);
+
+  const sortedOlderEvArticles = useMemo(() => {
+    return [...olderEvArticles].sort((a, b) => {
+      const diff = getArticleSortMs(b) - getArticleSortMs(a);
+      if (diff !== 0) return diff;
+      return b.url.localeCompare(a.url);
+    });
+  }, [olderEvArticles]);
 
   return (
     <div>
       <EditorialHeader user={user} />
 
       <main className="ev-dashboard-wrap">
-        {/* Top Element: Search Controls */}
         <section className="ev-section-panel" aria-label="Search Energy Voice archive">
           <div className="ev-section-header">
             <h1 className="ev-section-title">Search EnergyVoice.com &amp; Hub Archive</h1>
@@ -208,14 +222,20 @@ export default function SearchPage() {
             <input
               type="search"
               value={authorFilter}
-              onChange={(e) => { setAuthorFilter(e.target.value); setEvPage(1); }}
+              onChange={(e) => {
+                setAuthorFilter(e.target.value);
+                setEvPage(1);
+              }}
               placeholder="Filter by author (e.g. Erikka Askeland, Ryan Duff)..."
               className="ev-input"
             />
             <select
               aria-label="Filter Energy Voice coverage by category"
               value={categoryFilter}
-              onChange={(e) => { setCategoryFilter(e.target.value); setEvPage(1); }}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setEvPage(1);
+              }}
               className="ev-select"
             >
               <option value="ALL">All EV Categories ({availableCategories.length})</option>
@@ -238,7 +258,6 @@ export default function SearchPage() {
             </a>
           </form>
 
-          {/* Historical / Beyond-12m Search Controls (Approaches 1 & 4) */}
           <div className="ev-toolbar-row" style={{ marginTop: "12px" }}>
             <label className="ev-card-meta" style={{ gap: "6px" }}>
               <span>EV older than:</span>
@@ -284,11 +303,10 @@ export default function SearchPage() {
           <div className="ev-empty-box">Searching D1 archive...</div>
         ) : (
           <>
-            {/* Block 1: EnergyVoice.com Coverage (D1 12m slice) */}
             <section className="ev-section-panel" aria-label="EnergyVoice.com coverage results">
               <div className="ev-section-header">
                 <h2 className="ev-section-title">EnergyVoice.com Coverage (D1 Archive)</h2>
-                <span className="ev-count-pill">{filteredEvArticles.length}</span>
+                <span className="ev-count-pill">{sortedMatchedEvArticles.length}</span>
               </div>
               {filteredEvArticles.length === 0 ? (
                 <div className="ev-empty-box">
@@ -321,9 +339,9 @@ export default function SearchPage() {
                                 {art.category}
                               </span>
                             )}
-                            {art.publishedIso && (
+                            {(art.publishedAt || art.publishedIso) && (
                               <time className="tabular-nums">
-                                {formatReportMonthDay(art.publishedIso)}
+                                {formatArticlePublishedLabel(art.publishedAt, art.publishedIso)}
                               </time>
                             )}
                           </div>
@@ -338,7 +356,16 @@ export default function SearchPage() {
                           </h3>
                           {art.authorName && (
                             <div className="ev-card-meta" style={{ marginTop: "4px" }}>
-                              <button type="button" className="ev-dropdown-clear" onClick={() => { setAuthorFilter(art.authorName || ""); setEvPage(1); }}>By {art.authorName}</button>
+                              <button
+                                type="button"
+                                className="ev-dropdown-clear"
+                                onClick={() => {
+                                  setAuthorFilter(art.authorName || "");
+                                  setEvPage(1);
+                                }}
+                              >
+                                By {art.authorName}
+                              </button>
                             </div>
                           )}
                           {art.excerpt && (
@@ -362,7 +389,7 @@ export default function SearchPage() {
                 </div>
               )}
 
-              {evArticles.length > PAGE_SIZE && (
+              {sortedMatchedEvArticles.length > PAGE_SIZE && (
                 <div className="ev-pagination-bar">
                   <span>
                     Page {currentEvPage} of {totalEvPages} (20 per page)
@@ -389,17 +416,16 @@ export default function SearchPage() {
               )}
             </section>
 
-            {/* Optional Older EV Archive Results (Approach 1) */}
-            {olderEvArticles.length > 0 && (
+            {sortedOlderEvArticles.length > 0 && (
               <section className="ev-section-panel" aria-label="Older Energy Voice archive">
                 <div className="ev-section-header">
                   <h2 className="ev-section-title">
                     Older EnergyVoice.com Results (Live WP Archive)
                   </h2>
-                  <span className="ev-count-pill">{olderEvArticles.length}</span>
+                  <span className="ev-count-pill">{sortedOlderEvArticles.length}</span>
                 </div>
                 <div className="ev-coverage-grid">
-                  {olderEvArticles.map((art) => (
+                  {sortedOlderEvArticles.map((art) => (
                     <article key={art.url} className="ev-coverage-card">
                       <div className="ev-coverage-thumb-wrap">
                         {isSafeHttpsUrl(art.thumbnailUrl) ? (
@@ -422,8 +448,10 @@ export default function SearchPage() {
                                 {art.category}
                               </span>
                             )}
-                            {art.publishedIso && (
-                              <time className="tabular-nums">{art.publishedIso}</time>
+                            {(art.publishedAt || art.publishedIso) && (
+                              <time className="tabular-nums">
+                                {formatArticlePublishedLabel(art.publishedAt, art.publishedIso)}
+                              </time>
                             )}
                           </div>
                           <h3 className="ev-coverage-title">
@@ -461,7 +489,6 @@ export default function SearchPage() {
               </section>
             )}
 
-            {/* Block 2: Radar Events (Empty until a search/filter is carried out) */}
             <section className="ev-section-panel">
               <div className="ev-section-header">
                 <h2 className="ev-section-title">Radar Events</h2>
@@ -505,7 +532,6 @@ export default function SearchPage() {
               )}
             </section>
 
-            {/* Block 3: Reports & Filings (Empty until a search/filter is carried out) */}
             <section className="ev-section-panel">
               <div className="ev-section-header">
                 <h2 className="ev-section-title">Reports &amp; Filings</h2>
@@ -552,7 +578,6 @@ export default function SearchPage() {
               )}
             </section>
 
-            {/* Optional Historical Gov & Parliament Archive Results (Approach 4) */}
             {externalArchiveMatches.length > 0 && (
               <section className="ev-section-panel" aria-label="Historical Gov and Parliament archive">
                 <div className="ev-section-header">
