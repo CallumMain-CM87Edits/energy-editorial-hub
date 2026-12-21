@@ -1,4 +1,4 @@
-# Energy Editorial Hub (v29 — OpenNext + Patched Dependencies)
+# Energy Editorial Hub V1
 
 Next.js App Router frontend configured for Cloudflare Workers via OpenNext (`@opennextjs/cloudflare`), backed by shared Cloudflare D1 (`DB`).
 
