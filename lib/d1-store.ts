@@ -42,6 +42,8 @@ export async function readRadarEventsFromD1(
         committee_or_body, location, event_type, is_relevant
       FROM radar_events
       WHERE COALESCE(is_relevant, 1) = 1
+        AND LOWER(COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || COALESCE(committee_or_body, '')) NOT LIKE '%police scotland%'
+        AND LOWER(COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || COALESCE(committee_or_body, '')) NOT LIKE '%scottish police%'
       ORDER BY date_iso ASC, id ASC
       LIMIT ?`
     )
@@ -84,6 +86,8 @@ export async function readPolicyReportsFromD1(
         AND COALESCE(is_excluded_noise, 0) = 0
         AND LOWER(COALESCE(title, '')) NOT LIKE '%public notice%'
         AND LOWER(COALESCE(summary, '')) NOT LIKE '%public notice%'
+        AND LOWER(COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || COALESCE(committee_or_body, '')) NOT LIKE '%police scotland%'
+        AND LOWER(COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || COALESCE(committee_or_body, '')) NOT LIKE '%scottish police%'
       ORDER BY published_iso DESC, id DESC
       LIMIT ?`
     )
@@ -218,6 +222,14 @@ function inferCategoryFromUrlAndTitle(url: string, title: string, category?: str
   return cleanCat || "News";
 }
 
+function parseTimestampMs(raw?: string | null): number {
+  const s = String(raw || "").trim();
+  if (!s) return 0;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00Z` : s;
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 export async function readEvArticlesFromD1(
   db: D1DatabaseLike,
   queryText: string,
@@ -231,9 +243,9 @@ export async function readEvArticlesFromD1(
   try {
     const res = await db
       .prepare(
-        `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url, author_name
+        `SELECT url, title, published_iso, published_at, excerpt, category, source, thumbnail_url, author_name
          FROM ev_articles
-         ORDER BY published_iso DESC
+         ORDER BY COALESCE(published_at, published_iso) DESC, url DESC
          LIMIT 1500`
       )
       .all<Record<string, unknown>>();
@@ -241,9 +253,9 @@ export async function readEvArticlesFromD1(
   } catch {
     const fallbackRes = await db
       .prepare(
-        `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url
+        `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url, author_name
          FROM ev_articles
-         ORDER BY published_iso DESC
+         ORDER BY published_iso DESC, url DESC
          LIMIT 1500`
       )
       .all<Record<string, unknown>>();
@@ -258,12 +270,21 @@ export async function readEvArticlesFromD1(
       url,
       title,
       publishedIso: String(r.published_iso || ""),
+      publishedAt: r.published_at ? String(r.published_at) : null,
       excerpt: r.excerpt ? String(r.excerpt) : "",
       category: inferCategoryFromUrlAndTitle(url, title, rawCat),
       source: r.source ? String(r.source) : "Energy Voice",
       authorName: r.author_name ? String(r.author_name) : null,
       thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : null,
     };
+  });
+
+  mapped.sort((a, b) => {
+    const diff =
+      parseTimestampMs(b.publishedAt || b.publishedIso) -
+      parseTimestampMs(a.publishedAt || a.publishedIso);
+    if (diff !== 0) return diff;
+    return b.url.localeCompare(a.url);
   });
 
   if (terms.length === 0) {
