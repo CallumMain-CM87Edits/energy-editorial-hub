@@ -1,4 +1,5 @@
 import { getRequestContext } from "@cloudflare/next-on-pages";
+import { archiveQuery, summariseFeedStates, type ArchiveFilters } from "./maintenance-search";
 import type { EvArticleSearchItem, PolicyReportItem, RadarEventItem } from "./editorial-hub";
 
 export interface D1PreparedStatement {
@@ -42,6 +43,7 @@ export async function readRadarEventsFromD1(
         committee_or_body, location, event_type, is_relevant
       FROM radar_events
       WHERE COALESCE(is_relevant, 1) = 1
+        AND id NOT GLOB 'scot-fmq-????-??-??' AND id NOT GLOB 'uk-pmq-????-??-??'
         AND LOWER(COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || COALESCE(committee_or_body, '')) NOT LIKE '%police scotland%'
         AND LOWER(COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || COALESCE(committee_or_body, '')) NOT LIKE '%scottish police%'
       ORDER BY date_iso ASC, id ASC
@@ -201,102 +203,35 @@ export async function upsertPolicyReportsToD1(
   return inserted;
 }
 
-function inferCategoryFromUrlAndTitle(url: string, title: string, category?: string): string {
-  const cleanCat = String(category || "").trim();
-  const hay = `${url} ${title}`.toLowerCase();
-  if (/\/podcast\//i.test(url) || /\bpodcast\b/i.test(title)) {
-    return "Podcast";
-  }
-  if (cleanCat && cleanCat !== "Policy & Regulation") {
-    return cleanCat;
-  }
-  if (hay.includes("renewables-energy-transition") || hay.includes("wind")) {
-    return "Energy Transition";
-  }
-  if (hay.includes("oilandgas") || hay.includes("north-sea")) {
-    return "North Sea";
-  }
-  if (hay.includes("opinion")) {
-    return "Opinion";
-  }
-  return cleanCat || "News";
-}
-
-function parseTimestampMs(raw?: string | null): number {
-  const s = String(raw || "").trim();
-  if (!s) return 0;
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00Z` : s;
-  const ms = Date.parse(normalized);
-  return Number.isNaN(ms) ? 0 : ms;
-}
-
 export async function readEvArticlesFromD1(
-  db: D1DatabaseLike,
-  queryText: string,
-  tokens: string[],
-  limit = 40
+  db: D1DatabaseLike, queryText: string, tokens: string[], limit = 40, filters: ArchiveFilters = {}
 ): Promise<EvArticleSearchItem[]> {
-  const cleanQ = String(queryText || "").trim().toLowerCase();
-  const terms = tokens.length > 0 ? tokens : cleanQ ? [cleanQ] : [];
+  async function query(legacy: boolean) {
+    const plan = archiveQuery(queryText, tokens, limit, filters, legacy);
+    return db.prepare(plan.sql).bind(...plan.bindings).all<Record<string, unknown>>();
+  }
+  let result;
+  try { result = await query(false); }
+  catch (error) {
+    // V1 installations may lack published_at. Do not repeat unrelated failures.
+    if (!/no such column[^\n]*published_at/i.test(String(error))) throw error;
+    result = await query(true);
+  }
+  return (result.results || []).map(r => ({
+    url: String(r.url || ""), title: String(r.title || ""),
+    publishedIso: String(r.published_iso || ""), publishedAt: r.published_at ? String(r.published_at) : null,
+    excerpt: r.excerpt ? String(r.excerpt) : "", category: String(r.search_category || "News"),
+    source: r.source ? String(r.source) : "Energy Voice", authorName: r.author_name ? String(r.author_name) : null,
+    thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : null,
+  }));
+}
 
-  let rows: Record<string, unknown>[] = [];
+export async function readFeedStatesFromD1(db: D1DatabaseLike) {
   try {
-    const res = await db
-      .prepare(
-        `SELECT url, title, published_iso, published_at, excerpt, category, source, thumbnail_url, author_name
-         FROM ev_articles
-         ORDER BY COALESCE(published_at, published_iso) DESC, url DESC
-         LIMIT 1500`
-      )
-      .all<Record<string, unknown>>();
-    rows = Array.isArray(res?.results) ? res.results : [];
+    const result = await db.prepare("SELECT feed_key, last_synced_at, status FROM feed_sync_state WHERE feed_key IN ('ev_articles','radar_events','policy_reports') LIMIT 3").all<Record<string, unknown>>();
+    return summariseFeedStates(result.results || []);
   } catch {
-    const fallbackRes = await db
-      .prepare(
-        `SELECT url, title, published_iso, excerpt, category, source, thumbnail_url, author_name
-         FROM ev_articles
-         ORDER BY published_iso DESC, url DESC
-         LIMIT 1500`
-      )
-      .all<Record<string, unknown>>();
-    rows = Array.isArray(fallbackRes?.results) ? fallbackRes.results : [];
+    // Legacy/missing telemetry must not prevent valid searches.
+    return summariseFeedStates([]);
   }
-
-  const mapped: EvArticleSearchItem[] = rows.map((r) => {
-    const url = String(r.url || "");
-    const title = String(r.title || "");
-    const rawCat = r.category ? String(r.category) : undefined;
-    return {
-      url,
-      title,
-      publishedIso: String(r.published_iso || ""),
-      publishedAt: r.published_at ? String(r.published_at) : null,
-      excerpt: r.excerpt ? String(r.excerpt) : "",
-      category: inferCategoryFromUrlAndTitle(url, title, rawCat),
-      source: r.source ? String(r.source) : "Energy Voice",
-      authorName: r.author_name ? String(r.author_name) : null,
-      thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : null,
-    };
-  });
-
-  mapped.sort((a, b) => {
-    const diff =
-      parseTimestampMs(b.publishedAt || b.publishedIso) -
-      parseTimestampMs(a.publishedAt || a.publishedIso);
-    if (diff !== 0) return diff;
-    return b.url.localeCompare(a.url);
-  });
-
-  if (terms.length === 0) {
-    return mapped.slice(0, limit);
-  }
-
-  return mapped
-    .filter((item) => {
-      const hay = `${item.title} ${item.excerpt} ${item.authorName || ""} ${
-        item.category || ""
-      } ${item.url}`.toLowerCase();
-      return terms.every((tok) => hay.includes(tok));
-    })
-    .slice(0, limit);
 }

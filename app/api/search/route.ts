@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   getD1Binding,
   readEvArticlesFromD1,
+  readFeedStatesFromD1,
   readPolicyReportsFromD1,
   readRadarEventsFromD1,
 } from "@/lib/d1-store";
@@ -12,6 +13,7 @@ import type {
   RadarEventItem,
 } from "@/lib/editorial-hub";
 
+import { validIsoDay } from "@/lib/maintenance-search";
 export const runtime = "edge";
 
 const SHORT_INDUSTRY_TERMS = new Set([
@@ -77,131 +79,6 @@ async function fetchWithTimeout(
   } finally {
     clearTimeout(timer);
   }
-}
-
-function extractWpThumbnail(post: Record<string, unknown>): string | null {
-  const direct = sanitizeHttpsUrl(
-    typeof post?.featured_image_url === "string" ? post.featured_image_url : null
-  );
-  if (direct) return direct;
-  const yoast = post?.yoast_head_json as
-    | { og_image?: Array<{ url?: string }> }
-    | undefined;
-  const ogUrl = yoast?.og_image?.[0]?.url;
-  return sanitizeHttpsUrl(ogUrl);
-}
-
-function extractWpCategory(post: Record<string, unknown>, url: string, title: string): string {
-  const yoast = post?.yoast_head_json as { articleSection?: unknown } | undefined;
-  const sections = Array.isArray(yoast?.articleSection)
-    ? yoast.articleSection.map((s) => decodeXmlEntities(String(s || ""))).filter(Boolean)
-    : [];
-  if (/\/podcast\//i.test(url) || sections.some((s) => /podcast/i.test(s)) || /\bpodcast\b/i.test(title)) {
-    return "Podcast";
-  }
-  const preferred = sections.find((s) => !/^all news$/i.test(s));
-  return preferred || sections[0] || "News";
-}
-
-// Approach 1: Live WordPress REST / Search fallback for older (>12m) Energy Voice coverage
-async function searchEnergyVoiceOlderArchive(
-  q: string,
-  beforeIso?: string
-): Promise<EvArticleSearchItem[]> {
-  if (!q) return [];
-  const results: EvArticleSearchItem[] = [];
-  const seen = new Set<string>();
-
-  const params = new URLSearchParams({
-    search: q,
-    per_page: "16",
-    page: "1",
-    order: "desc",
-    orderby: "date",
-    _fields: "id,date,link,url,title,excerpt,author_name,featured_image_url,yoast_head_json",
-  });
-  if (beforeIso && /^\d{4}-\d{2}-\d{2}/.test(beforeIso)) {
-    params.set("before", beforeIso.includes("T") ? beforeIso : `${beforeIso}T23:59:59Z`);
-  }
-
-  const wpRes = await fetchWithTimeout(
-    `https://www.energyvoice.com/wp-json/wp/v2/posts?${params.toString()}`,
-    {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
-      },
-    }
-  );
-
-  if (wpRes?.ok) {
-    try {
-      const data = await wpRes.json();
-      if (Array.isArray(data)) {
-        for (const row of data) {
-          const rec = row as Record<string, unknown>;
-          const url = sanitizeHttpsUrl(String(rec?.link || rec?.url || ""));
-          const titleObj = rec?.title as { rendered?: string } | undefined;
-          const excerptObj = rec?.excerpt as { rendered?: string } | undefined;
-          const title = decodeXmlEntities(String(titleObj?.rendered || rec?.title || ""));
-          if (!url || !title || seen.has(url)) continue;
-          seen.add(url);
-          results.push({
-            url,
-            title,
-            publishedIso: String(rec?.date || "").slice(0, 10) || "Archive",
-            excerpt: decodeXmlEntities(String(excerptObj?.rendered || "")).slice(0, 220),
-            category: extractWpCategory(rec, url, title),
-            source: "Energy Voice (Archive)",
-            authorName: decodeXmlEntities(String(rec?.author_name || "")) || null,
-            thumbnailUrl: extractWpThumbnail(rec),
-          });
-        }
-      }
-    } catch {
-      // Fall through to /search fallback
-    }
-  }
-
-  if (results.length < 6) {
-    const sRes = await fetchWithTimeout(
-      `https://www.energyvoice.com/wp-json/wp/v2/search?search=${encodeURIComponent(q)}&per_page=12`,
-      {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "Mozilla/5.0 (compatible; EnergyEditorialHub/1.0)",
-        },
-      }
-    );
-    if (sRes?.ok) {
-      try {
-        const data = await sRes.json();
-        if (Array.isArray(data)) {
-          for (const row of data) {
-            const rec = row as Record<string, unknown>;
-            const url = sanitizeHttpsUrl(String(rec?.url || ""));
-            const title = decodeXmlEntities(String(rec?.title || ""));
-            if (!url || !title || seen.has(url)) continue;
-            seen.add(url);
-            results.push({
-              url,
-              title,
-              publishedIso: String(rec?.subtype || "Archive"),
-              excerpt: "",
-              category: /\/podcast\//i.test(url) ? "Podcast" : "News",
-              source: "Energy Voice (Archive)",
-              authorName: null,
-              thumbnailUrl: null,
-            });
-          }
-        }
-      } catch {
-        // Ignore fallback parse error
-      }
-    }
-  }
-
-  return results;
 }
 
 // Approach 4: On-demand historical Parliament & GOV.UK archive search
@@ -359,43 +236,43 @@ export async function GET(request: Request) {
   const hasActiveSearch =
     q.length > 0 || author.length > 0 || (category !== "" && category !== "ALL");
 
-  const tokens = tokenizeSearchQuery(q);
+  if (q.length > 200 || author.length > 120 || category.length > 120 || (includeOlder && !validIsoDay(beforeIso)) || (includeArchive && !validIsoDay(fromDate))) {
+    return NextResponse.json({ error: "Search terms are too long or the archive date is invalid." }, { status: 400 });
+  }
+  const tokens = tokenizeSearchQuery(q).slice(0, 8);
   const externalSearchUrl = q
     ? `https://www.energyvoice.com/?s=${encodeURIComponent(q)}`
     : "https://www.energyvoice.com/";
 
   try {
     const db = getD1Binding();
-    let evArticles: EvArticleSearchItem[] = [];
-    let evSource = "d1";
-
-    if (db) {
-      try {
-        evArticles = await readEvArticlesFromD1(db, q, tokens, 40);
-        evSource = "d1";
-      } catch {
-        evArticles = [];
-      }
-    }
-
-    let olderEvArticles: EvArticleSearchItem[] = [];
-    if (includeOlder && q) {
-      olderEvArticles = await searchEnergyVoiceOlderArchive(q, beforeIso || undefined);
-      evSource = evArticles.length > 0 ? "d1+wp-archive" : "wp-archive";
-    } else if (evArticles.length === 0 && q) {
-      olderEvArticles = await searchEnergyVoiceOlderArchive(q);
-      evSource = "wp-archive";
-    }
-
+    if (!db) return NextResponse.json({ error: "The local archive is unavailable." }, { status: 503 });
+    const sourceWarnings: string[] = [];
+    const [articleResult, feedStates] = await Promise.all([
+      readEvArticlesFromD1(db, q, tokens, 40, { author, category, before: includeOlder ? beforeIso : undefined })
+        .then(items => ({ items, ok: true }))
+        .catch(() => ({ items: [] as EvArticleSearchItem[], ok: false })),
+      readFeedStatesFromD1(db),
+    ]);
+    const evArticles = articleResult.items;
+    const evSource = "d1";
+    if (!articleResult.ok) sourceWarnings.push("Energy Voice index could not be searched.");
+    // No automatic or on-demand WordPress calls from the Hub. The standalone
+    // syncer owns ingestion; the direct website link is user-initiated.
+    const olderEvArticles: EvArticleSearchItem[] = [];
     let radarMatches: RadarEventItem[] = [];
     let reportMatches: PolicyReportItem[] = [];
 
     // Default radar and policy reports to empty until a search/filter is carried out
     if (hasActiveSearch && db) {
-      const [radar, reports] = await Promise.all([
+      const [radarResult, reportsResult] = await Promise.allSettled([
         readRadarEventsFromD1(db, 250),
         readPolicyReportsFromD1(db, 250),
       ]);
+      if (radarResult.status === "rejected") sourceWarnings.push("Radar records could not be searched.");
+      if (reportsResult.status === "rejected") sourceWarnings.push("Policy reports could not be searched.");
+      const radar = radarResult.status === "fulfilled" ? radarResult.value : [];
+      const reports = reportsResult.status === "fulfilled" ? reportsResult.value : [];
 
       const matchRecord = (haystack: string) => {
         if (tokens.length === 0) return true;
@@ -430,17 +307,20 @@ export async function GET(request: Request) {
       hasActiveSearch,
       tokens,
       evSource,
+      feedStates,
+      sourceWarnings,
+      before: includeOlder ? beforeIso : null,
       evArticles,
       olderEvArticles,
       radarMatches,
       reportMatches,
       externalArchiveMatches,
       externalSearchUrl,
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return NextResponse.json(
       {
-        error: err instanceof Error ? err.message : "Search failed.",
+        error: "The local archive search could not be completed. Please try again.",
         hasActiveSearch,
         evSource: "error",
         evArticles: [],

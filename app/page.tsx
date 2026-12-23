@@ -2,13 +2,12 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { FeedStatusStrip, CopilotLaunch } from "@/lib/research-maintenance";
+import type { FeedState } from "@/lib/maintenance-search";
 import {
   BEAT_CATEGORIES,
   BeatCategory,
   EditorialHeader,
-  INITIAL_RADAR_ITEMS,
-  INITIAL_REPORT_ITEMS,
-  PolicyReportItem,
   RadarEventItem,
   addDaysIso,
   deduplicateRadarAndReports,
@@ -29,9 +28,10 @@ interface WatchEntry {
 
 export default function EditorialDashboardPage() {
   const { user, authChecked } = useEditorialSession();
-  const [radarItems, setRadarItems] = useState<RadarEventItem[]>(INITIAL_RADAR_ITEMS);
+  const [radarItems, setRadarItems] = useState<RadarEventItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [feedStates, setFeedStates] = useState<FeedState[]>([]);
 
   const [radarSearch, setRadarSearch] = useState<string>("");
   const [selectedBeat, setSelectedBeat] = useState<BeatCategory>("All");
@@ -59,24 +59,13 @@ export default function EditorialDashboardPage() {
     async function loadFeeds() {
       try {
         setLoading(true);
-        const [radarRes, reportsRes] = await Promise.all([
-          fetch("/api/radar-feed", { cache: "no-store" }),
-          fetch("/api/reports-feed", { cache: "no-store" }),
-        ]);
-
-        const radarData = radarRes.ok ? await radarRes.json() : { items: [] };
-        const reportsData = reportsRes.ok ? await reportsRes.json() : { items: [] };
-
-        const rawRadar: RadarEventItem[] = Array.isArray(radarData?.items)
-          ? radarData.items
-          : [];
-        const rawReports: PolicyReportItem[] = Array.isArray(reportsData?.items)
-          ? reportsData.items
-          : [];
-
-        const deduped = deduplicateRadarAndReports(rawRadar, rawReports);
+        const res = await fetch("/api/radar-feed", { cache: "no-store" });
+        if (!res.ok) throw new Error("The parliamentary radar is unavailable. Please try again later.");
+        const data = await res.json();
+        if (!Array.isArray(data?.items)) throw new Error("The radar returned invalid data.");
         if (active) {
-          setRadarItems(deduped.radar);
+          setRadarItems(deduplicateRadarAndReports(data.items, []).radar);
+          setFeedStates(Array.isArray(data.feedStates) ? data.feedStates : []);
           setError(null);
         }
       } catch (err) {
@@ -293,6 +282,15 @@ export default function EditorialDashboardPage() {
           </div>
         )}
 
+        <section className="ev-section-panel" aria-label="Energy Voice research">
+          <div className="ev-section-header"><h2 className="ev-section-title">Research Energy Voice</h2><CopilotLaunch /></div>
+          <form className="ev-toolbar-row ev-research-form" action="/search" method="get">
+            <input className="ev-input" name="q" type="search" aria-label="Search indexed Energy Voice articles" placeholder="Search companies, projects, people or topics…" maxLength={200} />
+            <button className="ev-source-link-btn" type="submit">Search archive</button>
+          </form>
+          <p className="ev-card-summary">Search indexed article metadata and editorial records. Coverage may be incomplete; live Energy Voice search is available on the results page.</p>
+          <FeedStatusStrip states={feedStates} />
+        </section>
         {watchList.length > 0 && (
           <section className="ev-section-panel" aria-label="Desk watch list">
             <div className="ev-section-header">
@@ -356,6 +354,7 @@ export default function EditorialDashboardPage() {
               type="search"
               value={radarSearch}
               onChange={(e) => setRadarSearch(e.target.value)}
+              aria-label="Search radar events"
               placeholder="Search radar events, committees, or inquiries..."
               className="ev-input"
             />

@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { FeedStatusStrip } from "@/lib/research-maintenance";
+import type { FeedState } from "@/lib/maintenance-search";
 import {
   buildSearchHref,
   EditorialHeader,
-  INITIAL_REPORT_ITEMS,
   PolicyReportItem,
   SELECTABLE_BEAT_CATEGORIES,
   formatReportMonthDay,
@@ -18,8 +19,9 @@ const PAGE_SIZE = 15;
 
 export default function ReportsPage() {
   const { user } = useEditorialSession();
-  const [reports, setReports] = useState<PolicyReportItem[]>(INITIAL_REPORT_ITEMS);
+  const [reports, setReports] = useState<PolicyReportItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [feedStates, setFeedStates] = useState<FeedState[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
@@ -74,6 +76,7 @@ export default function ReportsPage() {
           throw new Error(`Failed to fetch reports (${res.status})`);
         }
         const data = await res.json();
+        if (!Array.isArray(data?.items)) throw new Error("Reports returned invalid data.");
         const rawItems: PolicyReportItem[] = Array.isArray(data?.items)
           ? data.items
           : [];
@@ -85,6 +88,7 @@ export default function ReportsPage() {
 
         if (active) {
           setReports(items);
+          setFeedStates(Array.isArray(data.feedStates) ? data.feedStates.filter((item: FeedState) => item.key === "policy_reports") : []);
           setError(null);
 
           // Highlight reports that are unseen by this user on first load of this screen
@@ -209,6 +213,7 @@ export default function ReportsPage() {
       <EditorialHeader user={user} />
 
       <main className="ev-dashboard-wrap">
+        <FeedStatusStrip states={feedStates} />
         <section className="ev-section-panel" aria-label="Reports and regulatory filings">
           <div className="ev-section-header">
             <h1 className="ev-section-title">Latest Reports &amp; Regulatory Filings</h1>

@@ -1187,3 +1187,13 @@ body {
   font-weight: 700;
   color: var(--color-text-main);
 }
+
+/* V1 maintenance: reuse established typography, colours and controls. */
+.ev-feed-strip { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.ev-feed-chip { display:flex; flex-direction:column; gap:3px; min-width:0; max-width:100%; padding:7px 10px; border-radius:var(--radius-md); border:1px solid var(--color-border); background:var(--color-bg-subtle); color:var(--color-text-main); font-size:12px; overflow-wrap:anywhere; }
+.ev-feed-chip[data-state="error"] { background:#fff1ed; border-color:var(--color-primary-border); }
+.ev-feed-chip[data-state="stale"] { background:#fff8e7; border-color:#e5d2a2; }
+.ev-feed-chip span { color:var(--color-text-subtle); }
+.ev-research-form { margin:12px 0 8px; }
+.ev-toolbar-row button:focus-visible,.ev-toolbar-row a:focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }
+@media (max-width:680px) { .ev-research-form button { width:100%; min-height:44px; justify-content:center; } .ev-feed-chip { flex:1 1 100%; } .ev-toolbar-row .ev-input,.ev-toolbar-row .ev-select { min-height:44px; font-size:16px; } }

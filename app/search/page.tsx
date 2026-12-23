@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { CopilotLaunch, FeedStatusStrip } from "@/lib/research-maintenance";
+import type { FeedState } from "@/lib/maintenance-search";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   ArchiveResultItem,
   EditorialHeader,
@@ -38,7 +40,14 @@ export default function SearchPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [beforeDate, setBeforeDate] = useState<string>("2025-12-21");
   const [archiveFromDate, setArchiveFromDate] = useState<string>("2023-01-01");
-  const [aiAssist, setAiAssist] = useState<boolean>(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [sourceWarnings, setSourceWarnings] = useState<string[]>([]);
+  const [submittedLabel, setSubmittedLabel] = useState("Latest indexed articles");
+  const [resultBefore, setResultBefore] = useState<string | null>(null);
+  const [feedStates, setFeedStates] = useState<FeedState[]>([]);
+  const [seenCategories, setSeenCategories] = useState<string[]>([]);
+  const searchSequence = useRef(0);
+  const [archiveAttempted, setArchiveAttempted] = useState(false);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [olderLoading, setOlderLoading] = useState<boolean>(false);
@@ -49,38 +58,33 @@ export default function SearchPage() {
   const [evPage, setEvPage] = useState<number>(1);
   const [evSource, setEvSource] = useState<string>("d1");
   const [evArticles, setEvArticles] = useState<EvArticleSearchItem[]>([]);
-  const [olderEvArticles, setOlderEvArticles] = useState<EvArticleSearchItem[]>([]);
   const [radarMatches, setRadarMatches] = useState<RadarEventItem[]>([]);
   const [reportMatches, setReportMatches] = useState<PolicyReportItem[]>([]);
   const [externalArchiveMatches, setExternalArchiveMatches] = useState<ArchiveResultItem[]>([]);
   const [externalUrl, setExternalUrl] = useState<string>("https://www.energyvoice.com/");
 
-  const hasActiveSearch =
-    hasSearched ||
-    query.trim().length > 0 ||
-    authorFilter.trim().length > 0 ||
-    categoryFilter !== "ALL";
+  const hasActiveSearch = hasSearched;
 
   const runSearch = async (
     term: string,
-    opts?: { includeOlder?: boolean; includeArchive?: boolean }
+    opts?: { includeOlder?: boolean; includeArchive?: boolean; initialAuthor?: string; initialCategory?: string }
   ) => {
-    const active =
-      term.trim().length > 0 ||
-      authorFilter.trim().length > 0 ||
-      categoryFilter !== "ALL";
+    const person = opts?.initialAuthor ?? authorFilter;
+    const category = opts?.initialCategory ?? categoryFilter;
+    const active = term.trim().length > 0 || person.trim().length > 0 || category !== "ALL";
+    const sequence = ++searchSequence.current;
     setHasSearched(active);
-
-    if (opts?.includeOlder) setOlderLoading(true);
-    else if (opts?.includeArchive) setArchiveLoading(true);
-    else setLoading(true);
-
+    setSearchError(null);
+    setSourceWarnings([]);
+    setSubmittedLabel([term.trim(), person.trim() && "Author: " + person.trim(), category !== "ALL" && category].filter(Boolean).join(" · ") || "Latest indexed articles");
+    setEvArticles([]); setRadarMatches([]); setReportMatches([]); setExternalArchiveMatches([]);
+    setArchiveAttempted(Boolean(opts?.includeArchive));
+    setEvPage(1);
+    setLoading(true);
+    setOlderLoading(Boolean(opts?.includeOlder));
+    setArchiveLoading(Boolean(opts?.includeArchive));
     try {
-      const params = new URLSearchParams({
-        q: term,
-        author: authorFilter,
-        category: categoryFilter,
-      });
+      const params = new URLSearchParams({ q: term, author: person, category });
       if (opts?.includeOlder) {
         params.set("includeOlder", "1");
         if (beforeDate) params.set("before", beforeDate);
@@ -89,85 +93,53 @@ export default function SearchPage() {
         params.set("includeArchive", "1");
         if (archiveFromDate) params.set("fromDate", archiveFromDate);
       }
-
-      const res = await fetch(`/api/search?${params.toString()}`, {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setEvPage(1);
-        setEvSource(String(data?.evSource || "d1"));
-        setEvArticles(Array.isArray(data?.evArticles) ? data.evArticles : []);
-        if (opts?.includeOlder || Array.isArray(data?.olderEvArticles)) {
-          setOlderEvArticles(
-            Array.isArray(data?.olderEvArticles) ? data.olderEvArticles : []
-          );
-        }
-        setRadarMatches(Array.isArray(data?.radarMatches) ? data.radarMatches : []);
-        setReportMatches(Array.isArray(data?.reportMatches) ? data.reportMatches : []);
-        if (opts?.includeArchive || Array.isArray(data?.externalArchiveMatches)) {
-          setExternalArchiveMatches(
-            Array.isArray(data?.externalArchiveMatches)
-              ? data.externalArchiveMatches
-              : []
-          );
-        }
-        if (data?.externalSearchUrl) setExternalUrl(data.externalSearchUrl);
+      const res = await fetch(`/api/search?${params.toString()}`, { cache: "no-store" });
+      const data = await res.json();
+      if (sequence !== searchSequence.current) return;
+      if (!res.ok) throw new Error(data?.error || "The archive is unavailable.");
+      if (!Array.isArray(data?.evArticles)) throw new Error("Invalid archive response.");
+      setSourceWarnings(Array.isArray(data.sourceWarnings) ? data.sourceWarnings.filter((v: unknown): v is string => typeof v === "string") : []);
+      setResultBefore(typeof data.before === "string" ? data.before : null);
+      setEvSource(String(data.evSource || "d1"));
+      setFeedStates(Array.isArray(data.feedStates) ? data.feedStates : []);
+      setEvArticles(data.evArticles);
+      setSeenCategories(prev => Array.from(new Set([...prev, ...data.evArticles.map((a: EvArticleSearchItem) => a.category).filter((v: unknown): v is string => typeof v === "string" && Boolean(v))])));
+      setRadarMatches(Array.isArray(data.radarMatches) ? data.radarMatches : []);
+      setReportMatches(Array.isArray(data.reportMatches) ? data.reportMatches : []);
+      setExternalArchiveMatches(Array.isArray(data.externalArchiveMatches) ? data.externalArchiveMatches : []);
+      if (data.externalSearchUrl) setExternalUrl(data.externalSearchUrl);
+    } catch (err) {
+      if (sequence === searchSequence.current) {
+        setSearchError(err instanceof Error ? err.message : "The search could not be completed.");
+        setFeedStates([]);
       }
     } finally {
-      setLoading(false);
-      setOlderLoading(false);
-      setArchiveLoading(false);
+      if (sequence === searchSequence.current) {
+        setLoading(false); setOlderLoading(false); setArchiveLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const initialQ = params.get("q") || "";
-    const initialAuthor = params.get("author") || "";
-    setQuery(initialQ);
-    setAuthorFilter(initialAuthor);
-    if (initialQ || initialAuthor) {
-      setHasSearched(true);
-      runSearch(initialQ);
-    } else {
-      fetch("/api/search?q=", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!data) return;
-          setEvSource(String(data?.evSource || "d1"));
-          setEvArticles(Array.isArray(data?.evArticles) ? data.evArticles : []);
-          setRadarMatches([]);
-          setReportMatches([]);
-        })
-        .catch(() => {});
-    }
+    const initialQ = (params.get("q") || "").slice(0, 200);
+    const initialAuthor = (params.get("author") || "").slice(0, 120);
+    const initialCategory = (params.get("category") || "ALL").slice(0, 120);
+    setQuery(initialQ); setAuthorFilter(initialAuthor); setCategoryFilter(initialCategory);
+    void runSearch(initialQ, { initialAuthor, initialCategory });
+    return () => { searchSequence.current += 1; };
   }, []);
 
-  const availableCategories = useMemo(() => {
-    const s = new Set<string>();
-    for (const art of [...evArticles, ...olderEvArticles]) {
-      if (art.category) s.add(art.category);
-    }
-    return Array.from(s).sort((a, b) => a.localeCompare(b));
-  }, [evArticles, olderEvArticles]);
+  const availableCategories = useMemo(() => Array.from(new Set([...seenCategories, ...(categoryFilter !== "ALL" ? [categoryFilter] : [])])).sort((a,b) => a.localeCompare(b)), [seenCategories, categoryFilter]);
 
   const sortedMatchedEvArticles = useMemo(() => {
-    const authorQ = authorFilter.trim().toLowerCase();
-    return evArticles
-      .filter((art) => {
-        if (categoryFilter !== "ALL" && (art.category || "") !== categoryFilter) {
-          return false;
-        }
-        if (!authorQ) return true;
-        return String(art.authorName || "").toLowerCase().includes(authorQ);
-      })
+    return [...evArticles]
       .sort((a, b) => {
         const diff = getArticleSortMs(b) - getArticleSortMs(a);
         if (diff !== 0) return diff;
         return b.url.localeCompare(a.url);
       });
-  }, [evArticles, authorFilter, categoryFilter]);
+  }, [evArticles]);
 
   const totalEvPages = Math.max(1, Math.ceil(sortedMatchedEvArticles.length / PAGE_SIZE));
   const currentEvPage = Math.min(evPage, totalEvPages);
@@ -176,14 +148,6 @@ export default function SearchPage() {
     const start = (currentEvPage - 1) * PAGE_SIZE;
     return sortedMatchedEvArticles.slice(start, start + PAGE_SIZE);
   }, [sortedMatchedEvArticles, currentEvPage]);
-
-  const sortedOlderEvArticles = useMemo(() => {
-    return [...olderEvArticles].sort((a, b) => {
-      const diff = getArticleSortMs(b) - getArticleSortMs(a);
-      if (diff !== 0) return diff;
-      return b.url.localeCompare(a.url);
-    });
-  }, [olderEvArticles]);
 
   return (
     <div>
@@ -195,13 +159,7 @@ export default function SearchPage() {
             <h1 className="ev-section-title">Search EnergyVoice.com &amp; Hub Archive</h1>
             <div className="ev-toolbar-row">
               <span className="ev-pill">Source: {evSource.toUpperCase()}</span>
-              <button
-                type="button"
-                onClick={() => setAiAssist((v) => !v)}
-                className={`ev-watch-btn ${aiAssist ? "ev-watch-btn-active" : ""}`}
-              >
-                {aiAssist ? "AI Assist: ON" : "AI Assist: OFF"}
-              </button>
+              <CopilotLaunch />
             </div>
           </div>
 
@@ -216,6 +174,7 @@ export default function SearchPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search archive keywords" maxLength={200}
               placeholder="Search tickers (BP, SSE, NSTA, NESO, EPL, CCS, SMR, AR7) or topics..."
               className="ev-input"
             />
@@ -226,6 +185,7 @@ export default function SearchPage() {
                 setAuthorFilter(e.target.value);
                 setEvPage(1);
               }}
+              aria-label="Author name" maxLength={120}
               placeholder="Filter by author (e.g. Erikka Askeland, Ryan Duff)..."
               className="ev-input"
             />
@@ -245,11 +205,11 @@ export default function SearchPage() {
                 </option>
               ))}
             </select>
-            <button type="submit" className="ev-source-link-btn">
+            <button type="submit" className="ev-source-link-btn" disabled={loading} aria-busy={loading}>
               Search
             </button>
             <a
-              href={externalUrl}
+              href={query.trim() ? `https://www.energyvoice.com/?s=${encodeURIComponent(query.trim())}` : "https://www.energyvoice.com/"}
               target="_blank"
               rel="noopener noreferrer"
               className="ev-action-btn"
@@ -271,11 +231,11 @@ export default function SearchPage() {
             </label>
             <button
               type="button"
-              disabled={!query.trim() || olderLoading}
+              disabled={loading || !beforeDate}
               onClick={() => runSearch(query, { includeOlder: true })}
               className="ev-watch-btn"
             >
-              {olderLoading ? "Searching WP Archive..." : "Search Older EV Archive (>12m)"}
+              {olderLoading ? "Searching index..." : "Search indexed articles before date"}
             </button>
 
             <label className="ev-card-meta" style={{ gap: "6px" }}>
@@ -290,7 +250,7 @@ export default function SearchPage() {
             </label>
             <button
               type="button"
-              disabled={!query.trim() || archiveLoading}
+              disabled={!query.trim() || loading}
               onClick={() => runSearch(query, { includeArchive: true })}
               className="ev-watch-btn"
             >
@@ -299,19 +259,24 @@ export default function SearchPage() {
           </div>
         </section>
 
+        <FeedStatusStrip states={feedStates} />
+        <p className="ev-card-summary">Local indexed metadata only, up to 40 newest matching articles. Index coverage and recency are not guaranteed.</p>
+        {!loading && !searchError && <p className="ev-card-summary">Results for: <strong>{submittedLabel}</strong>{resultBefore ? ` · before ${resultBefore}` : ""}</p>}
+        {sourceWarnings.length > 0 && <div className="ev-error-box" role="alert">Partial results: {sourceWarnings.join(" ")}</div>}
         {loading ? (
-          <div className="ev-empty-box">Searching D1 archive...</div>
+          <div className="ev-empty-box" role="status">Searching D1 archive...</div>
+        ) : searchError ? (
+          <div className="ev-error-box" role="alert">{searchError}</div>
         ) : (
           <>
             <section className="ev-section-panel" aria-label="EnergyVoice.com coverage results">
               <div className="ev-section-header">
-                <h2 className="ev-section-title">EnergyVoice.com Coverage (D1 Archive)</h2>
+                <h2 className="ev-section-title">EnergyVoice.com Coverage (D1 Archive){resultBefore ? ` — before ${resultBefore}` : ""}</h2>
                 <span className="ev-count-pill">{sortedMatchedEvArticles.length}</span>
               </div>
               {filteredEvArticles.length === 0 ? (
                 <div className="ev-empty-box">
-                  No Energy Voice articles matched in D1
-                  {query.trim() ? ` for "${query}"` : ""}.
+                  {sourceWarnings.some(w => w.startsWith("Energy Voice")) ? "Energy Voice index unavailable." : "No Energy Voice articles matched in D1. Try a different search or open EnergyVoice.com directly."}
                 </div>
               ) : (
                 <div className="ev-coverage-grid">
@@ -416,79 +381,6 @@ export default function SearchPage() {
               )}
             </section>
 
-            {sortedOlderEvArticles.length > 0 && (
-              <section className="ev-section-panel" aria-label="Older Energy Voice archive">
-                <div className="ev-section-header">
-                  <h2 className="ev-section-title">
-                    Older EnergyVoice.com Results (Live WP Archive)
-                  </h2>
-                  <span className="ev-count-pill">{sortedOlderEvArticles.length}</span>
-                </div>
-                <div className="ev-coverage-grid">
-                  {sortedOlderEvArticles.map((art) => (
-                    <article key={art.url} className="ev-coverage-card">
-                      <div className="ev-coverage-thumb-wrap">
-                        {isSafeHttpsUrl(art.thumbnailUrl) ? (
-                          <img
-                            src={art.thumbnailUrl || ""}
-                            alt={art.title}
-                            loading="lazy"
-                            className="ev-coverage-thumb"
-                          />
-                        ) : (
-                          <span className="ev-coverage-thumb-fallback">EV</span>
-                        )}
-                      </div>
-                      <div className="ev-coverage-body">
-                        <div>
-                          <div className="ev-card-meta">
-                            <span className="ev-pill">{art.source || "Archive"}</span>
-                            {art.category && (
-                              <span className={getBeatPillClass(art.category)}>
-                                {art.category}
-                              </span>
-                            )}
-                            {(art.publishedAt || art.publishedIso) && (
-                              <time className="tabular-nums">
-                                {formatArticlePublishedLabel(art.publishedAt, art.publishedIso)}
-                              </time>
-                            )}
-                          </div>
-                          <h3 className="ev-coverage-title">
-                            <a
-                              href={isSafeHttpsUrl(art.url) ? art.url : externalUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {art.title}
-                            </a>
-                          </h3>
-                          {art.authorName && (
-                            <div className="ev-card-meta" style={{ marginTop: "4px" }}>
-                              <span>By {art.authorName}</span>
-                            </div>
-                          )}
-                          {art.excerpt && (
-                            <p className="ev-coverage-excerpt">{art.excerpt}</p>
-                          )}
-                        </div>
-                        <div className="ev-coverage-footer">
-                          <a
-                            href={isSafeHttpsUrl(art.url) ? art.url : externalUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="ev-source-link-btn"
-                          >
-                            Read Article
-                          </a>
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            )}
-
             <section className="ev-section-panel">
               <div className="ev-section-header">
                 <h2 className="ev-section-title">Radar Events</h2>
@@ -501,7 +393,7 @@ export default function SearchPage() {
                   Enter a search term or filter above to query Radar Events.
                 </div>
               ) : radarMatches.length === 0 ? (
-                <div className="ev-empty-box">No radar events matched.</div>
+                <div className="ev-empty-box">{sourceWarnings.some(w => w.startsWith("Radar")) ? "Radar search unavailable." : "No radar events matched in the bounded index."}</div>
               ) : (
                 <div className="ev-cards-grid-3">
                   {radarMatches.slice(0, 12).map((ev) => (
@@ -544,7 +436,7 @@ export default function SearchPage() {
                   Enter a search term or filter above to query Reports &amp; Filings.
                 </div>
               ) : reportMatches.length === 0 ? (
-                <div className="ev-empty-box">No reports matched.</div>
+                <div className="ev-empty-box">{sourceWarnings.some(w => w.startsWith("Policy")) ? "Report search unavailable." : "No reports matched in the bounded index."}</div>
               ) : (
                 <div className="ev-report-list">
                   {reportMatches.slice(0, 15).map((rep) => (
@@ -578,6 +470,7 @@ export default function SearchPage() {
               )}
             </section>
 
+            {archiveAttempted && externalArchiveMatches.length === 0 && <div className="ev-empty-box">No historical government or Parliament matches returned. The external search is limited and source requests may be unavailable.</div>}
             {externalArchiveMatches.length > 0 && (
               <section className="ev-section-panel" aria-label="Historical Gov and Parliament archive">
                 <div className="ev-section-header">
